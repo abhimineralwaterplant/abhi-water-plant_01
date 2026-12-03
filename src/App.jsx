@@ -235,7 +235,7 @@ const COPY = {
       ctaPricing: 'ధరలు & ఆఫర్లు చూడండి',
       plantLocationBtn: 'ప్లాంట్ లొకేషన్ (Maps)',
       bulkBanner:
-        'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర లభిస్తుంది! ఫంక్షన్లు & ఈవెంట్లకు కూడా డెలివరీ కలదు + ఎప్పుడైనా ఎమర్జెన్సీ డెలివరీ సౌకర్యం.'
+        'రోజువారీ ఆర్డర్లలో Normal Water (20L) 2 క్యాన్ల కంటే ఎక్కువ (3+) లేదా Cool Water (15L) 2 లేదా అంతకంటే ఎక్కువ (2+) క్యాన్లకు తగ్గింపు ధర! ఫంక్షన్లు & ఎమర్జెన్సీ డెలివరీ ఎప్పుడైనా కలదు.'
     },
     highlights: [
       {
@@ -247,8 +247,8 @@ const COPY = {
         desc: 'ఇంటి అవసరాలకు, షాపులు/ఆఫీసులకు మరియు ఫంక్షన్లు / ఈవెంట్లకు సరఫరా.'
       },
       {
-        title: 'ఎక్కువ క్యాన్లకు తగ్గింపు',
-        desc: 'ఎక్కువ క్యాన్లు తీసుకుంటే మరియు ఫంక్షన్లు / బల్క్ ఆర్డర్లకు ప్రత్యేక తగ్గింపు ధరలు ఉంటాయి.'
+        title: 'రోజువారీ క్యాన్లపై తగ్గింపు',
+        desc: 'రోజువారీ ఆర్డర్లలో Normal Water 3+ క్యాన్లు లేదా Cool Water 2+ క్యాన్లకు తగ్గింపు ధర (Less price) ఉంటుంది.'
       },
       {
         title: 'ఎమర్జెన్సీ & బల్క్ ఎప్పుడైనా',
@@ -259,17 +259,18 @@ const COPY = {
       heading: 'వాటర్ క్యాన్ ధరలు',
       subheading: 'Normal Water (20L) మరియు Cool Water (15L) స్పష్టమైన ధరలు.',
       orderThis: 'ఈ ఆప్షన్ ఆర్డర్ చేయండి',
-      discountNoteTitle: 'ఎక్కువ క్యాన్లు, ఫంక్షన్లు & బల్క్ ఆర్డర్ల తగ్గింపు',
+      discountNoteTitle: 'రోజువారీ తగ్గింపు & ఫంక్షన్ / బల్క్ ధరలు',
       discountNoteBody:
-        'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర ఉంటుంది. ఫంక్షన్లు & ఈవెంట్లకు కూడా డెలివరీ కలదు — ప్రత్యేక తగ్గింపు ధరల కోసం నేరుగా సంప్రదించండి లేదా ఆర్డర్ చేయండి.'
+        'రోజువారీ ఆర్డర్లలో తగ్గింపు ధర (Less price): Normal Water (20L) 2 క్యాన్ల కంటే ఎక్కువ (3+) మరియు Cool Water (15L) 2 లేదా అంతకంటే ఎక్కువ (2+) క్యాన్లకు తగ్గింపు వర్తిస్తుంది. ఫంక్షన్లు & ఈవెంట్లకు కూడా డెలివరీ కలదు.'
     },
     order: {
       heading: 'వాటర్ క్యాన్ ఆర్డర్ చేయండి',
       subheading: 'ఒక నిమిషంలోపు సులభంగా ఆర్డర్ చేయండి. ఫారమ్ వివరాలను ఇంగ్లీష్‌లో మాత్రమే నమోదు చేయండి.',
       englishNotice: 'దయచేసి పేరు, ఫోన్, చిరునామా వివరాలను English అక్షరాలు మరియు అంకెలలో మాత్రమే టైప్ చేయండి.',
       bulkNotice:
-        'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర లభిస్తుంది! ఫంక్షన్లు & ఈవెంట్లకు కూడా డెలివరీ మరియు ఎమర్జెన్సీ ఆర్డర్లు ఎప్పుడైనా అందుబాటులో ఉంటాయి.',
-      summaryDiscountHint: 'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర వర్తిస్తుంది — ఓనర్ మీకు తగ్గింపు ధరను ధృవీకరిస్తారు.',
+        'రోజువారీ తగ్గింపు (Less price): Normal Water (20L) 3+ క్యాన్లు లేదా Cool Water (15L) 2+ క్యాన్లకు తగ్గింపు ధర! ఫంక్షన్లు & ఎమర్జెన్సీ ఆర్డర్లు ఎప్పుడైనా అందుబాటులో ఉంటాయి.',
+      summaryDiscountHint:
+        'రోజువారీ ఆర్డర్లలో Normal (20L) 3+ లేదా Cool (15L) 2+ క్యాన్లకు తగ్గింపు ధర వర్తిస్తుంది — ఓనర్ ధృవీకరిస్తారు.',
       repeatBannerTitle: 'పాత ఆర్డర్‌ను ఒక్క క్లిక్‌తో మళ్లీ ఆర్డర్ చేయండి',
       repeatBannerBtn: 'మళ్లీ ఆర్డర్ చేయండి',
       savedAddressesLabel: 'సేవ్ చేసిన చిరునామాలు (ఒక్క ట్యాప్‌తో ఎంచుకోండి)',
@@ -335,7 +336,7 @@ const COPY = {
     about: {
       heading: 'మా గురించి',
       p1: 'అభి మినరల్ వాటర్ ప్లాంట్ (ABHI) గృహాలు, వ్యాపారాలు మరియు ఫంక్షన్లు / ఈవెంట్ల కోసం 20L Normal Water మరియు 15L Cool Water క్యాన్లను అందిస్తుంది.',
-      p2: 'కస్టమర్లు Self-service ద్వారా ప్లాంట్ వద్ద తీసుకోవచ్చు లేదా Home Delivery కోసం ఆర్డర్ చేయవచ్చు. ఎక్కువ క్యాన్లు తీసుకుంటే మరియు బల్క్ / ఫంక్షన్ ఆర్డర్లకు ప్రత్యేక తగ్గింపు ధరలు అందుబాటులో ఉంటాయి.',
+      p2: 'కస్టమర్లు Self-service ద్వారా ప్లాంట్ వద్ద తీసుకోవచ్చు లేదా Home Delivery కోసం ఆర్డర్ చేయవచ్చు. రోజువారీ ఆర్డర్లలో Normal Water 3+ క్యాన్లు లేదా Cool Water 2+ క్యాన్లకు తగ్గింపు ధర (Less price) ఉంటుంది.',
       p3: 'చెల్లింపులు Cash మరియు UPI ద్వారా స్వీకరించబడతాయి. సాధారణ డెలివరీ ఉదయం 8:00 AM నుండి 12:00 PM వరకు ఉంటుంది; ఎమర్జెన్సీ మరియు బల్క్ ఆర్డర్లు ఎప్పుడైనా అందుబాటులో ఉంటాయి.',
       contactCardTitle: 'సంప్రదింపు వివరాలు',
       contactPersonLabel: 'సంప్రదింపు వ్యక్తి'
@@ -375,7 +376,7 @@ const COPY = {
       ctaPricing: 'View Pricing & Offers',
       plantLocationBtn: 'Plant Location (Maps)',
       bulkBanner:
-        'There will be a discount if you take more cans! Functions & Events also deliverable, plus Emergency & Bulk delivery anytime.'
+        'Daily Discount (Less Price): 3+ Normal Water (20L) cans or 2+ Cool Water (15L) cans! Functions & Events deliverable + Emergency/Bulk anytime.'
     },
     highlights: [
       {
@@ -387,8 +388,8 @@ const COPY = {
         desc: 'Serving residential homes, local businesses, and functions/events.'
       },
       {
-        title: 'Discount on More Cans',
-        desc: 'There will be a discount if you take more cans, including bulk & function orders.'
+        title: 'Daily Multi-Can Discount',
+        desc: 'Less price on daily orders: more than 2 cans (3+) for Normal (20L) & 2+ cans for Cool (15L).'
       },
       {
         title: 'Emergency & Bulk Anytime',
@@ -399,17 +400,18 @@ const COPY = {
       heading: 'Water Can Pricing',
       subheading: 'Clear pricing for 20L Normal Water and 15L Cool Water cans.',
       orderThis: 'Order This Option',
-      discountNoteTitle: 'Discount on More Cans, Functions & Bulk Orders',
+      discountNoteTitle: 'Daily Multi-Can Discount & Functions / Bulk',
       discountNoteBody:
-        'There will be a discount if you take more cans. Functions & Events are also deliverable — contact us or place your order for discounted pricing.'
+        'Less price (discount) on daily orders: more than 2 cans (3+) for Normal Water (20L), and 2 or more cans (2+) for Cool Water (15L). Functions & Events are also deliverable.'
     },
     order: {
       heading: 'Order Water Cans',
       subheading: 'Quick guest ordering in under a minute. Please enter form details in English only.',
       englishNotice: 'Please type name, phone, address, and instructions using English letters and standard digits only.',
       bulkNotice:
-        'There will be a discount if you take more cans! Functions & Events also deliverable, with Emergency & Bulk delivery available anytime.',
-      summaryDiscountHint: 'Discount available if you take more cans — owner will confirm your discounted rate.',
+        'Daily Discount (Less Price): 3+ Normal Water (20L) cans or 2+ Cool Water (15L) cans! Functions & Events deliverable + Emergency/Bulk anytime.',
+      summaryDiscountHint:
+        'Less price applies on daily orders of 3+ Normal (20L) or 2+ Cool (15L) cans — confirmed by owner.',
       repeatBannerTitle: 'Reorder your usual cans in 1 tap',
       repeatBannerBtn: 'Repeat Last Order',
       savedAddressesLabel: 'Saved Addresses (Tap to auto-fill)',
@@ -475,7 +477,7 @@ const COPY = {
     about: {
       heading: 'About Us',
       p1: 'Abhi Mineral Water Plant (ABHI) supplies 20-litre Normal Water and 15-litre Cool Water cans for households, local businesses, and functions/events.',
-      p2: 'Customers can choose Self-service pickup at the plant or request Home Delivery. There will be a discount if you take more cans, including bulk and function orders.',
+      p2: 'Customers can choose Self-service pickup at the plant or request Home Delivery. Less price (discount) applies on daily orders of more than 2 cans (3+) for Normal Water and 2 or more cans (2+) for Cool Water.',
       p3: 'We accept Cash and UPI payments. Regular morning delivery runs from 8:00 AM to 12:00 PM, while emergency and bulk orders are available anytime.',
       contactCardTitle: 'Business Contact',
       contactPersonLabel: 'Contact Person'
@@ -1241,7 +1243,7 @@ function HomePage({ t, navigate, onOrderPreset, plantMapsUrl }) {
               )}
             </div>
 
-            {/* Discount on More Cans, Functions & Emergency Anytime Banner */}
+            {/* Daily Discount, Functions & Emergency Anytime Banner */}
             <div className="flex items-start gap-2.5 text-left text-xs sm:text-sm text-[#00387F] bg-[#EAF6FC] px-4 py-3 rounded-2xl border border-[#66C2F2]/50">
               <Tag className="w-5 h-5 text-[#E90303] shrink-0 mt-0.5" />
               <span className="font-medium leading-relaxed">{t.hero.bulkBanner}</span>
@@ -1443,7 +1445,7 @@ function PricingPage({ t, onOrderPreset }) {
         </div>
       </div>
 
-      {/* Discount on More Cans, Functions & Bulk Info */}
+      {/* Daily Discount, Functions & Bulk Info */}
       <div className="bg-[#EAF6FC] rounded-2xl p-5 border border-[#66C2F2]/50 flex items-start gap-3">
         <Tag className="w-6 h-6 text-[#E90303] shrink-0 mt-0.5" />
         <div className="space-y-1">
@@ -1865,7 +1867,7 @@ function OrderPage({
         </div>
       )}
 
-      {/* Discount on More Cans, Functions & Emergency Anytime Banner */}
+      {/* Daily Discount, Functions & Emergency Anytime Banner */}
       <div className="bg-[#FDF091]/45 border border-[#EB2D1F]/25 rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-[#00387F]">
         <Tag className="w-4 h-4 text-[#E90303] shrink-0 mt-0.5" />
         <span className="font-medium">{t.order.bulkNotice}</span>
