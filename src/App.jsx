@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Droplets,
   Phone,
@@ -15,8 +15,6 @@ import {
   Download,
   Printer,
   Search,
-  Copy,
-  Check,
   Lock,
   LogOut,
   Truck,
@@ -27,13 +25,19 @@ import {
   FileSpreadsheet,
   RefreshCw,
   Trash2,
-  Info,
-  Code2,
-  Calendar
+  Calendar,
+  Navigation,
+  Zap,
+  PartyPopper,
+  MessageCircle,
+  ExternalLink,
+  Settings,
+  Tag,
+  Bookmark
 } from 'lucide-react';
 
 // ============================================================================
-// 1. CONSTANTS, EXACT PRICING MATRIX & BUSINESS FACTS (PER SPECIFICATION V2)
+// 1. CONSTANTS & PRICING MATRIX (20L NORMAL & 15L COOL)
 // ============================================================================
 
 const BUSINESS_INFO = {
@@ -43,16 +47,18 @@ const BUSINESS_INFO = {
   contactPerson: 'G. Nagesh',
   phone: '7729083495',
   email: 'abhimineralwaterplant@gmail.com',
-  timezone: 'Asia/Kolkata',
-  canSize: '20L'
+  timezone: 'Asia/Kolkata'
 };
 
 // Public Google Apps Script Web App endpoint (admin actions remain protected server-side by ADMIN_TOKEN)
 const DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbxaXRgsiN06-eeW5gpfaBJZ20wn6uO4vHBKyz_2RhPZLPFRRYSk4nnh_dFnSbEaPvkUzg/exec';
 
-// Exact 20L pricing matrix — no invented delivery fees, taxes, or discounts
-const PRICE_MATRIX = {
+// Paste your Google Maps Plant Location URL here (or update anytime in Admin -> Settings & Areas)
+const DEFAULT_PLANT_MAPS_URL = '';
+
+// Regular per-can prices: Normal Water = 20L, Cool Water = 15L
+const REGULAR_PRICE_MATRIX = {
   'Normal Water': {
     'Self-service': 20,
     'Home Delivery': 25
@@ -61,6 +67,11 @@ const PRICE_MATRIX = {
     'Self-service': 40,
     'Home Delivery': 50
   }
+};
+
+const CAN_SIZES = {
+  'Normal Water': '20L',
+  'Cool Water': '15L'
 };
 
 const ORDER_STATUSES = [
@@ -79,21 +90,41 @@ const STATUS_STYLES = {
   Cancelled: 'bg-red-50 text-[#E90303] border-red-200'
 };
 
-// Helper: Calculate unit price and total strictly from PRICE_MATRIX
+// Calculate unit price and total based on standard 20L Normal / 15L Cool rates
 function calculatePricing(waterType, serviceType, quantity) {
-  const unitPrice = PRICE_MATRIX[waterType]?.[serviceType] ?? 0;
+  const unitPrice = REGULAR_PRICE_MATRIX[waterType]?.[serviceType] ?? 0;
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
+
   return {
+    canSize: CAN_SIZES[waterType] || '20L',
     unitPrice,
     quantity: qty,
     total: unitPrice * qty
   };
 }
 
-// Helper: Format current date/time in Asia/Kolkata (IST)
-function getNowIST() {
+// IST Timezone Helpers (Asia/Kolkata)
+function getISTClock() {
   try {
-    return new Intl.DateTimeFormat('en-IN', {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).formatToParts(now);
+
+    const get = (t) => parts.find((p) => p.type === t)?.value || '00';
+    const year = get('year');
+    const month = get('month');
+    const day = get('day');
+    const hour = parseInt(get('hour'), 10);
+    const minute = parseInt(get('minute'), 10);
+
+    const formatted = new Intl.DateTimeFormat('en-IN', {
       timeZone: 'Asia/Kolkata',
       year: 'numeric',
       month: '2-digit',
@@ -101,36 +132,87 @@ function getNowIST() {
       hour: '2-digit',
       minute: '2-digit',
       hour12: true
-    }).format(new Date());
+    }).format(now);
+
+    return {
+      dateStr: `${year}-${month}-${day}`,
+      formatted,
+      hour,
+      minute
+    };
   } catch {
-    return new Date().toLocaleString();
+    const d = new Date();
+    return {
+      dateStr: d.toISOString().slice(0, 10),
+      formatted: d.toLocaleString(),
+      hour: d.getHours(),
+      minute: d.getMinutes()
+    };
   }
+}
+
+function getNowIST() {
+  return getISTClock().formatted;
 }
 
 function getTodayDateIST() {
-  try {
-    const parts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).formatToParts(new Date());
-    const y = parts.find((p) => p.type === 'year')?.value;
-    const m = parts.find((p) => p.type === 'month')?.value;
-    const d = parts.find((p) => p.type === 'day')?.value;
-    return `${y}-${m}-${d}`;
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
+  return getISTClock().dateStr;
 }
 
-// English-only input validation (allows standard English letters, numbers, and basic punctuation)
+function normalizeDisplayDateTime(str) {
+  if (!str) return '';
+  const s = String(str).trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s)) {
+    try {
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        return new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true
+        }).format(d);
+      }
+    } catch {
+      // fallback
+    }
+  }
+  return s;
+}
+
+function normalizeDisplayDateOnly(dateStr, dateTimeStr) {
+  const raw = String(dateStr || dateTimeStr || '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+    try {
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Kolkata',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(d);
+        const y = parts.find((p) => p.type === 'year')?.value;
+        const m = parts.find((p) => p.type === 'month')?.value;
+        const day = parts.find((p) => p.type === 'day')?.value;
+        return `${y}-${m}-${day}`;
+      }
+    } catch {
+      // fallback
+    }
+  }
+  return raw.slice(0, 10);
+}
+
 const ENGLISH_TEXT_REGEX = /^[A-Za-z0-9\s.,/#'()&:-]*$/;
 const INDIAN_PHONE_REGEX = /^[6-9]\d{9}$/;
 
 // ============================================================================
 // 2. BILINGUAL DICTIONARY (TELUGU DEFAULT + ENGLISH)
-//    Product/service names remain English per specification section 6.
 // ============================================================================
 
 const COPY = {
@@ -145,58 +227,74 @@ const COPY = {
       admin: 'అడ్మిన్'
     },
     hero: {
-      badge: '20L వాటర్ క్యాన్లు మాత్రమే',
+      badge: '20L Normal Water & 15L Cool Water',
       title: 'అభి మినరల్ వాటర్ ప్లాంట్',
       subtitle:
-        'గృహాలు మరియు వ్యాపారాల కోసం 20 లీటర్ల Normal Water మరియు Cool Water క్యాన్లు. సెల్ఫ్-సర్వీస్ లేదా హోమ్ డెలివరీ సౌకర్యం.',
+        'గృహాలు, వ్యాపారాలు మరియు ఫంక్షన్లు / ఈవెంట్ల కోసం 20L Normal Water మరియు 15L Cool Water క్యాన్లు. సెల్ఫ్-సర్వీస్ లేదా హోమ్ డెలివరీ సౌకర్యం.',
       ctaOrder: 'ఇప్పుడే ఆర్డర్ చేయండి',
-      ctaPricing: 'ధరలు చూడండి',
-      emptyCanNote: 'గమనిక: కస్టమర్లు తమ సొంత ఖాళీ 20L క్యాన్ తీసుకురావాలి / ఇవ్వాలి.'
+      ctaPricing: 'ధరలు & ఆఫర్లు చూడండి',
+      plantLocationBtn: 'ప్లాంట్ లొకేషన్ (Maps)',
+      bulkBanner:
+        'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర లభిస్తుంది! ఫంక్షన్లు & ఈవెంట్లకు కూడా డెలివరీ కలదు + ఎప్పుడైనా ఎమర్జెన్సీ డెలివరీ సౌకర్యం.'
     },
     highlights: [
       {
-        title: '20L క్యాన్లు మాత్రమే',
-        desc: 'Normal Water మరియు Cool Water 20L క్యాన్లలో లభిస్తాయి.'
+        title: '20L Normal & 15L Cool',
+        desc: 'Normal Water 20L క్యాన్లు మరియు Cool Water 15L క్యాన్లలో లభిస్తాయి.'
       },
       {
-        title: 'గృహాలు & వ్యాపారాలు',
-        desc: 'ఇంటి అవసరాలకు మరియు షాపులు/ఆఫీసులకు సరఫరా.'
+        title: 'గృహాలు, వ్యాపారాలు & ఫంక్షన్లు',
+        desc: 'ఇంటి అవసరాలకు, షాపులు/ఆఫీసులకు మరియు ఫంక్షన్లు / ఈవెంట్లకు సరఫరా.'
       },
       {
-        title: 'సొంత ఖాళీ క్యాన్',
-        desc: 'కస్టమర్ తమ సొంత ఖాళీ 20L క్యాన్ అందించాలి.'
+        title: 'ఎక్కువ క్యాన్లకు తగ్గింపు',
+        desc: 'ఎక్కువ క్యాన్లు తీసుకుంటే మరియు ఫంక్షన్లు / బల్క్ ఆర్డర్లకు ప్రత్యేక తగ్గింపు ధరలు ఉంటాయి.'
       },
       {
-        title: 'Cash & UPI చెల్లింపు',
-        desc: 'ఆన్‌లైన్ గేట్‌వే అవసరం లేదు — సులభంగా Cash లేదా UPI ద్వారా చెల్లించండి.'
+        title: 'ఎమర్జెన్సీ & బల్క్ ఎప్పుడైనా',
+        desc: 'సాధారణ డెలివరీ ఉదయం 8:00 – 12:00. ఎమర్జెన్సీ & ఫంక్షన్ ఆర్డర్లు ఎప్పుడైనా అందుబాటులో ఉంటాయి.'
       }
     ],
     pricing: {
-      heading: '20L వాటర్ క్యాన్ ధరలు',
-      subheading: 'అన్ని ఆర్డర్లకు స్పష్టమైన మరియు స్థిరమైన ధరలు. అదనపు ఛార్జీలు లేవు.',
-      perCan: '/ 20L can',
+      heading: 'వాటర్ క్యాన్ ధరలు',
+      subheading: 'Normal Water (20L) మరియు Cool Water (15L) స్పష్టమైన ధరలు.',
       orderThis: 'ఈ ఆప్షన్ ఆర్డర్ చేయండి',
-      fixedNote:
-        'క్యాన్ల సంఖ్యతో సంబంధం లేకుండా యూనిట్ ధర స్థిరంగా ఉంటుంది. మొత్తం = సంఖ్య × యూనిట్ ధర.',
-      emptyCanReminder: 'కస్టమర్ తమ సొంత ఖాళీ 20L క్యాన్ తీసుకురావాలి.'
+      discountNoteTitle: 'ఎక్కువ క్యాన్లు, ఫంక్షన్లు & బల్క్ ఆర్డర్ల తగ్గింపు',
+      discountNoteBody:
+        'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర ఉంటుంది. ఫంక్షన్లు & ఈవెంట్లకు కూడా డెలివరీ కలదు — ప్రత్యేక తగ్గింపు ధరల కోసం నేరుగా సంప్రదించండి లేదా ఆర్డర్ చేయండి.'
     },
     order: {
-      heading: '20L వాటర్ ఆర్డర్ చేయండి',
+      heading: 'వాటర్ క్యాన్ ఆర్డర్ చేయండి',
       subheading: 'ఒక నిమిషంలోపు సులభంగా ఆర్డర్ చేయండి. ఫారమ్ వివరాలను ఇంగ్లీష్‌లో మాత్రమే నమోదు చేయండి.',
       englishNotice: 'దయచేసి పేరు, ఫోన్, చిరునామా వివరాలను English అక్షరాలు మరియు అంకెలలో మాత్రమే టైప్ చేయండి.',
+      bulkNotice:
+        'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర లభిస్తుంది! ఫంక్షన్లు & ఈవెంట్లకు కూడా డెలివరీ మరియు ఎమర్జెన్సీ ఆర్డర్లు ఎప్పుడైనా అందుబాటులో ఉంటాయి.',
+      summaryDiscountHint: 'ఎక్కువ క్యాన్లు తీసుకుంటే తగ్గింపు ధర వర్తిస్తుంది — ఓనర్ మీకు తగ్గింపు ధరను ధృవీకరిస్తారు.',
+      repeatBannerTitle: 'పాత ఆర్డర్‌ను ఒక్క క్లిక్‌తో మళ్లీ ఆర్డర్ చేయండి',
+      repeatBannerBtn: 'మళ్లీ ఆర్డర్ చేయండి',
+      savedAddressesLabel: 'సేవ్ చేసిన చిరునామాలు (ఒక్క ట్యాప్‌తో ఎంచుకోండి)',
+      newAddressBtn: '+ కొత్త చిరునామా',
+      addressLabelTitle: 'చిరునామా పేరు (ఉదా: Home, Shop, Function Hall)',
+      shareGpsBtn: 'ఖచ్చితమైన డెలివరీ లొకేషన్ షేర్ చేయండి (GPS)',
+      sharingGps: 'లొకేషన్ తీసుకుంటోంది...',
+      gpsAttached: 'GPS లొకేషన్ పిన్ జోడించబడింది ✓',
       customerName: 'కస్టమర్ పేరు (English-only)',
       phone: 'ఫోన్ నంబర్ (10 అంకెలు)',
       customerType: 'కస్టమర్ రకం',
-      businessName: 'వ్యాపారం / షాప్ పేరు (English-only)',
+      businessName: 'వ్యాపారం / ఫంక్షన్ పేరు (English-only)',
       canSize: 'క్యాన్ పరిమాణం',
       waterType: 'నీటి రకం',
       serviceType: 'సేవా రకం',
       quantity: 'క్యాన్ల సంఖ్య',
       address: 'పూర్తి చిరునామా (English-only)',
       locality: 'ప్రాంతం / ఏరియా (English-only)',
-      preferredTime: 'కోరుకునే డెలివరీ సమయం',
-      preferredTimeHint:
-        'ఇది మీ అభ్యర్థన మాత్రమే. ఓనర్ అందుబాటును బట్టి సమయాన్ని నిర్ధారిస్తారు.',
+      deliverySlotLabel: 'డెలివరీ సమయం (ఉదయం 8:00 AM – 12:00 PM)',
+      cutoffPassedNote:
+        'ఉదయం 8:00 AM దాటినందున ఈరోజు సాధారణ డెలివరీ సమయం ముగిసింది — రేపు ఉదయం (8:00 AM – 12:00 PM) ఎంపిక చేయబడింది.',
+      emergencyToggleLabel: 'ఎమర్జెన్సీ / బల్క్ / ఫంక్షన్ ఆర్డర్ (ఎప్పుడైనా డెలివరీ)',
+      emergencyToggleHint:
+        'అత్యవసర లేదా ఫంక్షన్ / బల్క్ ఆర్డర్ల కోసం ఎప్పుడైనా ఆర్డర్ చేయవచ్చు లేదా నేరుగా 7729083495 కు కాల్ చేయండి.',
+      customTimeLabel: 'అవసరమైన సమయం (English-only)',
       paymentMethod: 'చెల్లింపు విధానం',
       instructions: 'అదనపు సూచనలు (ఐచ్ఛికం, English-only)',
       summaryTitle: 'ఆర్డర్ సారాంశం',
@@ -222,7 +320,7 @@ const COPY = {
         qtyInvalid: 'క్యాన్ల సంఖ్య కనీసం 1 అయి ఉండాలి.',
         addressRequired: 'Home Delivery కోసం చిరునామాను English లో నమోదు చేయండి.',
         localityRequired: 'Home Delivery కోసం ప్రాంతాన్ని (Locality) English లో నమోదు చేయండి.',
-        timeRequired: 'దయచేసి కోరుకునే డెలివరీ సమయాన్ని నమోదు చేయండి.',
+        timeRequired: 'దయచేసి డెలివరీ సమయాన్ని ఎంచుకోండి.',
         submitFailed: 'ఆర్డర్ సేవ్ చేయడంలో సమస్య వచ్చింది. దయచేసి మళ్లీ ప్రయత్నించండి లేదా ఫోన్ చేయండి.'
       }
     },
@@ -236,15 +334,15 @@ const COPY = {
     },
     about: {
       heading: 'మా గురించి',
-      p1: 'అభి మినరల్ వాటర్ ప్లాంట్ (ABHI) గృహాలు మరియు వ్యాపారాల కోసం 20 లీటర్ల Normal Water మరియు Cool Water క్యాన్లను అందిస్తుంది.',
-      p2: 'కస్టమర్లు Self-service ద్వారా ప్లాంట్ వద్ద తీసుకోవచ్చు లేదా Home Delivery కోసం ఆర్డర్ చేయవచ్చు. కస్టమర్లు తమ సొంత ఖాళీ 20L క్యాన్ తీసుకురావాలి.',
-      p3: 'చెల్లింపులు Cash మరియు UPI ద్వారా స్వీకరించబడతాయి. ఆర్డర్ చేసిన తర్వాత ఓనర్ అందుబాటును బట్టి డెలివరీ సమయాన్ని ధృవీకరిస్తారు.',
+      p1: 'అభి మినరల్ వాటర్ ప్లాంట్ (ABHI) గృహాలు, వ్యాపారాలు మరియు ఫంక్షన్లు / ఈవెంట్ల కోసం 20L Normal Water మరియు 15L Cool Water క్యాన్లను అందిస్తుంది.',
+      p2: 'కస్టమర్లు Self-service ద్వారా ప్లాంట్ వద్ద తీసుకోవచ్చు లేదా Home Delivery కోసం ఆర్డర్ చేయవచ్చు. ఎక్కువ క్యాన్లు తీసుకుంటే మరియు బల్క్ / ఫంక్షన్ ఆర్డర్లకు ప్రత్యేక తగ్గింపు ధరలు అందుబాటులో ఉంటాయి.',
+      p3: 'చెల్లింపులు Cash మరియు UPI ద్వారా స్వీకరించబడతాయి. సాధారణ డెలివరీ ఉదయం 8:00 AM నుండి 12:00 PM వరకు ఉంటుంది; ఎమర్జెన్సీ మరియు బల్క్ ఆర్డర్లు ఎప్పుడైనా అందుబాటులో ఉంటాయి.',
       contactCardTitle: 'సంప్రదింపు వివరాలు',
       contactPersonLabel: 'సంప్రదింపు వ్యక్తి'
     },
     contact: {
       heading: 'మమ్మల్ని సంప్రదించండి',
-      subheading: 'ఆర్డర్లు లేదా డెలివరీ వివరాల కోసం మాతో నేరుగా మాట్లాడండి.',
+      subheading: 'ఆర్డర్లు, ఫంక్షన్ బుకింగ్‌లు లేదా ఎమర్జెన్సీ డెలివరీ కోసం మాతో నేరుగా మాట్లాడండి.',
       phoneLabel: 'ఫోన్ నంబర్',
       emailLabel: 'ఇమెయిల్',
       personLabel: 'సంప్రదింపు వ్యక్తి',
@@ -269,57 +367,74 @@ const COPY = {
       admin: 'Admin'
     },
     hero: {
-      badge: 'Only 20L Water Cans',
+      badge: '20L Normal Water & 15L Cool Water',
       title: 'Abhi Mineral Water Plant',
       subtitle:
-        '20-litre Normal Water and Cool Water cans for households and businesses. Available for Self-service and Home Delivery.',
+        '20-litre Normal Water and 15-litre Cool Water cans for households, local businesses, and functions/events. Available for Self-service and Home Delivery.',
       ctaOrder: 'Order Water Now',
-      ctaPricing: 'View Pricing',
-      emptyCanNote: 'Note: Customers bring their own empty 20L can.'
+      ctaPricing: 'View Pricing & Offers',
+      plantLocationBtn: 'Plant Location (Maps)',
+      bulkBanner:
+        'There will be a discount if you take more cans! Functions & Events also deliverable, plus Emergency & Bulk delivery anytime.'
     },
     highlights: [
       {
-        title: 'Only 20L Cans',
-        desc: 'Available in Normal Water and Cool Water 20L cans.'
+        title: '20L Normal & 15L Cool',
+        desc: 'Normal Water in 20L cans and Cool Water in 15L cans.'
       },
       {
-        title: 'Households & Businesses',
-        desc: 'Serving both residential homes and local businesses.'
+        title: 'Homes, Businesses & Functions',
+        desc: 'Serving residential homes, local businesses, and functions/events.'
       },
       {
-        title: 'Bring Own Empty Can',
-        desc: 'Customers provide their own empty 20L water can.'
+        title: 'Discount on More Cans',
+        desc: 'There will be a discount if you take more cans, including bulk & function orders.'
       },
       {
-        title: 'Cash & UPI Payment',
-        desc: 'Simple payment via Cash or UPI. No online gateway required.'
+        title: 'Emergency & Bulk Anytime',
+        desc: 'Daily delivery 8:00 AM – 12:00 PM. Emergency & bulk orders available anytime.'
       }
     ],
     pricing: {
-      heading: '20L Water Can Pricing',
-      subheading: 'Clear, fixed pricing per 20L can with no extra fees.',
-      perCan: '/ 20L can',
+      heading: 'Water Can Pricing',
+      subheading: 'Clear pricing for 20L Normal Water and 15L Cool Water cans.',
       orderThis: 'Order This Option',
-      fixedNote: 'Unit price is fixed regardless of quantity. Total = quantity × unit price.',
-      emptyCanReminder: 'Customer brings their own empty 20L can.'
+      discountNoteTitle: 'Discount on More Cans, Functions & Bulk Orders',
+      discountNoteBody:
+        'There will be a discount if you take more cans. Functions & Events are also deliverable — contact us or place your order for discounted pricing.'
     },
     order: {
-      heading: 'Order 20L Water Can',
+      heading: 'Order Water Cans',
       subheading: 'Quick guest ordering in under a minute. Please enter form details in English only.',
       englishNotice: 'Please type name, phone, address, and instructions using English letters and standard digits only.',
+      bulkNotice:
+        'There will be a discount if you take more cans! Functions & Events also deliverable, with Emergency & Bulk delivery available anytime.',
+      summaryDiscountHint: 'Discount available if you take more cans — owner will confirm your discounted rate.',
+      repeatBannerTitle: 'Reorder your usual cans in 1 tap',
+      repeatBannerBtn: 'Repeat Last Order',
+      savedAddressesLabel: 'Saved Addresses (Tap to auto-fill)',
+      newAddressBtn: '+ New Address',
+      addressLabelTitle: 'Address Label (e.g. Home, Shop, Function Hall)',
+      shareGpsBtn: 'Share Exact Delivery Location (GPS)',
+      sharingGps: 'Getting GPS pin...',
+      gpsAttached: 'Exact GPS Pin Attached ✓',
       customerName: 'Customer Name (English-only)',
       phone: 'Phone Number (10-digit Indian)',
       customerType: 'Customer Type',
-      businessName: 'Business Name (English-only)',
+      businessName: 'Business / Event Name (English-only)',
       canSize: 'Can Size',
       waterType: 'Water Type',
       serviceType: 'Service Type',
-      quantity: 'Quantity (20L cans)',
+      quantity: 'Quantity (cans)',
       address: 'Delivery Address (English-only)',
       locality: 'Locality / Area (English-only)',
-      preferredTime: 'Preferred Delivery Time',
-      preferredTimeHint:
-        'This is a request, not a guaranteed slot. The owner will manually confirm availability.',
+      deliverySlotLabel: 'Delivery Slot (Morning 8:00 AM – 12:00 PM)',
+      cutoffPassedNote:
+        '8:00 AM cutoff passed for today’s morning delivery — Tomorrow (8:00 AM – 12:00 PM) is selected.',
+      emergencyToggleLabel: 'Emergency / Bulk / Function Order (Anytime Delivery)',
+      emergencyToggleHint:
+        'Need urgent or bulk/event delivery anytime? Toggle this on or call 7729083495 directly.',
+      customTimeLabel: 'Needed Delivery Time (English-only)',
       paymentMethod: 'Payment Method',
       instructions: 'Additional Instructions (Optional, English-only)',
       summaryTitle: 'Order Summary',
@@ -345,7 +460,7 @@ const COPY = {
         qtyInvalid: 'Quantity must be a positive whole number (at least 1).',
         addressRequired: 'Please enter the delivery address in English.',
         localityRequired: 'Please enter the locality in English.',
-        timeRequired: 'Please enter your preferred delivery time.',
+        timeRequired: 'Please select or enter a delivery time.',
         submitFailed: 'Could not save order. Please try again or call us directly.'
       }
     },
@@ -359,15 +474,15 @@ const COPY = {
     },
     about: {
       heading: 'About Us',
-      p1: 'Abhi Mineral Water Plant (ABHI) supplies 20-litre Normal Water and Cool Water cans for both households and businesses.',
-      p2: 'Customers can choose Self-service or request Home Delivery. Customers bring their own empty 20L can.',
-      p3: 'We accept Cash and UPI payments. Preferred delivery times requested online are manually confirmed by the owner.',
+      p1: 'Abhi Mineral Water Plant (ABHI) supplies 20-litre Normal Water and 15-litre Cool Water cans for households, local businesses, and functions/events.',
+      p2: 'Customers can choose Self-service pickup at the plant or request Home Delivery. There will be a discount if you take more cans, including bulk and function orders.',
+      p3: 'We accept Cash and UPI payments. Regular morning delivery runs from 8:00 AM to 12:00 PM, while emergency and bulk orders are available anytime.',
       contactCardTitle: 'Business Contact',
       contactPersonLabel: 'Contact Person'
     },
     contact: {
       heading: 'Contact Us',
-      subheading: 'Reach out directly for orders or delivery availability.',
+      subheading: 'Reach out directly for daily orders, function bookings, or emergency delivery.',
       phoneLabel: 'Phone Number',
       emailLabel: 'Business Email',
       personLabel: 'Contact Person',
@@ -384,341 +499,10 @@ const COPY = {
 };
 
 // ============================================================================
-// 3. COMPLETE GOOGLE APPS SCRIPT BACKEND CODE (Code.gs)
-//    Copy-paste directly into script.google.com under abhimineralwaterplant@gmail.com
-// ============================================================================
-
-const GOOGLE_APPS_SCRIPT_CODE = `/**
- * ABHI MINERAL WATER PLANT - GOOGLE APPS SCRIPT BACKEND (Code.gs)
- * Account: abhimineralwaterplant@gmail.com
- * Contact: G. Nagesh | Phone: 7729083495
- * Timezone: Asia/Kolkata (IST)
- *
- * SETUP:
- * 1. Create a private Google Sheet in abhimineralwaterplant@gmail.com
- * 2. Open Extensions -> Apps Script, paste this code into Code.gs
- * 3. In Project Settings -> Script Properties, add:
- *      ADMIN_TOKEN = <choose a strong secret passphrase>
- *      SPREADSHEET_ID = <your Google Sheet ID>
- * 4. Run initializeSheet() once and authorize Google permissions.
- * 5. Deploy -> New deployment -> Web app (Execute as: Me, Who has access: Anyone).
- * 6. Copy the Web App URL into the React app's Admin -> Backend Setup tab.
- */
-
-const BUSINESS_EMAIL = 'abhimineralwaterplant@gmail.com';
-const TIMEZONE = 'Asia/Kolkata';
-const ORDERS_SHEET = 'Orders';
-const CONFIG_SHEET = 'Config';
-
-const PRICE_MATRIX = {
-  'Normal Water': { 'Self-service': 20, 'Home Delivery': 25 },
-  'Cool Water':   { 'Self-service': 40, 'Home Delivery': 50 }
-};
-
-const VALID_STATUSES = [
-  'Pending',
-  'Confirmed',
-  'Out for delivery / In Progress',
-  'Delivered / Completed',
-  'Cancelled'
-];
-
-function getSpreadsheet_() {
-  const props = PropertiesService.getScriptProperties();
-  const id = props.getProperty('SPREADSHEET_ID');
-  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
-}
-
-function initializeSheet() {
-  const ss = getSpreadsheet_();
-  let sheet = ss.getSheetByName(ORDERS_SHEET);
-  if (!sheet) {
-    sheet = ss.insertSheet(ORDERS_SHEET);
-    sheet.appendRow([
-      'Order ID', 'Created At (IST)', 'Created Date (IST)', 'Customer Name',
-      'Phone', 'Customer Type', 'Business Name', 'Can Size', 'Water Type',
-      'Service Type', 'Quantity', 'Unit Price', 'Total', 'Address', 'Locality',
-      'Preferred Delivery Time', 'Confirmed Delivery Time', 'Payment Method',
-      'Additional Instructions', 'Status', 'Last Updated At'
-    ]);
-    sheet.setFrozenRows(1);
-  }
-  let cfg = ss.getSheetByName(CONFIG_SHEET);
-  if (!cfg) {
-    cfg = ss.insertSheet(CONFIG_SHEET);
-    cfg.appendRow(['Key', 'Value']);
-    cfg.appendRow(['DAILY_REPORT_TIME', '12:00']);
-    cfg.appendRow(['DELIVERY_AREAS', '[]']);
-  }
-  scheduleDailyReportTrigger_('12:00');
-}
-
-function jsonResponse_(obj) {
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
-}
-
-function verifyAdmin_(token) {
-  const expected = PropertiesService.getScriptProperties().getProperty('ADMIN_TOKEN');
-  return Boolean(expected && token && token === expected);
-}
-
-function sanitize_(val, maxLen) {
-  return String(val || '').replace(/[\\r\\n]+/g, ' ').trim().slice(0, maxLen || 200);
-}
-
-function formatIST_(date) {
-  return Utilities.formatDate(date, TIMEZONE, 'yyyy-MM-dd hh:mm a');
-}
-
-function formatDateIST_(date) {
-  return Utilities.formatDate(date, TIMEZONE, 'yyyy-MM-dd');
-}
-
-function doPost(e) {
-  try {
-    const body = JSON.parse(e.postData.contents || '{}');
-    const action = body.action;
-
-    if (action === 'createOrder') {
-      return handleCreateOrder_(body.payload || {});
-    }
-    if (action === 'adminListOrders') {
-      if (!verifyAdmin_(body.adminToken)) return jsonResponse_({ ok: false, error: 'Unauthorized' });
-      return handleAdminListOrders_();
-    }
-    if (action === 'adminUpdateOrder') {
-      if (!verifyAdmin_(body.adminToken)) return jsonResponse_({ ok: false, error: 'Unauthorized' });
-      return handleAdminUpdateOrder_(body.payload || {});
-    }
-    if (action === 'adminUpdateReportTime') {
-      if (!verifyAdmin_(body.adminToken)) return jsonResponse_({ ok: false, error: 'Unauthorized' });
-      return handleUpdateReportTime_(body.reportTime);
-    }
-    return jsonResponse_({ ok: false, error: 'Unknown action' });
-  } catch (err) {
-    return jsonResponse_({ ok: false, error: err.message });
-  }
-}
-
-function handleCreateOrder_(p) {
-  const englishRegex = /^[A-Za-z0-9\\s.,/#'()&:-]*$/;
-  const phoneRegex = /^[6-9]\\d{9}$/;
-
-  const customerName = sanitize_(p.customerName, 80);
-  const phone = sanitize_(p.phone, 15).replace(/\\D/g, '');
-  const customerType = p.customerType === 'Business' ? 'Business' : 'Household';
-  const businessName = customerType === 'Business' ? sanitize_(p.businessName, 100) : '';
-  const waterType = p.waterType;
-  const serviceType = p.serviceType;
-  const quantity = parseInt(p.quantity, 10);
-  const paymentMethod = p.paymentMethod;
-  const address = serviceType === 'Home Delivery' ? sanitize_(p.address, 250) : '';
-  const locality = serviceType === 'Home Delivery' ? sanitize_(p.locality, 100) : '';
-  const preferredTime = serviceType === 'Home Delivery' ? sanitize_(p.preferredDeliveryTime, 60) : '';
-  const instructions = sanitize_(p.additionalInstructions, 250);
-
-  if (!customerName || !englishRegex.test(customerName)) {
-    return jsonResponse_({ ok: false, error: 'Invalid customer name (English only).' });
-  }
-  if (!phoneRegex.test(phone)) {
-    return jsonResponse_({ ok: false, error: 'Invalid 10-digit Indian phone number.' });
-  }
-  if (customerType === 'Business' && (!businessName || !englishRegex.test(businessName))) {
-    return jsonResponse_({ ok: false, error: 'Business name is required (English only).' });
-  }
-  if (!PRICE_MATRIX[waterType] || !PRICE_MATRIX[waterType][serviceType]) {
-    return jsonResponse_({ ok: false, error: 'Unsupported water type or service type.' });
-  }
-  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 500) {
-    return jsonResponse_({ ok: false, error: 'Invalid quantity.' });
-  }
-  if (paymentMethod !== 'Cash' && paymentMethod !== 'UPI') {
-    return jsonResponse_({ ok: false, error: 'Payment method must be Cash or UPI.' });
-  }
-  if (serviceType === 'Home Delivery' && (!address || !locality || !preferredTime)) {
-    return jsonResponse_({ ok: false, error: 'Address, locality, and preferred time are required for Home Delivery.' });
-  }
-
-  // Server-side price recalculation (never trust browser total)
-  const unitPrice = PRICE_MATRIX[waterType][serviceType];
-  const total = unitPrice * quantity;
-  const now = new Date();
-  const createdAt = formatIST_(now);
-  const createdDate = formatDateIST_(now);
-  const orderId = 'ABHI-' + Utilities.formatDate(now, TIMEZONE, 'yyyyMMdd-HHmmss') + '-' + Math.floor(100 + Math.random() * 900);
-
-  const ss = getSpreadsheet_();
-  const sheet = ss.getSheetByName(ORDERS_SHEET);
-  sheet.appendRow([
-    orderId, createdAt, createdDate, customerName, phone, customerType,
-    businessName, '20L', waterType, serviceType, quantity, unitPrice, total,
-    address, locality, preferredTime, '', paymentMethod, instructions,
-    'Pending', createdAt
-  ]);
-
-  // Immediate new-order notification email
-  const subject = '[ABHI New Order] ' + orderId + ' - ' + customerName + ' (Rs. ' + total + ')';
-  const bodyText = [
-    'New 20L Water Order Received (Status: Pending)',
-    '----------------------------------------------',
-    'Order ID: ' + orderId,
-    'Created At (IST): ' + createdAt,
-    'Customer: ' + customerName + ' (' + customerType + (businessName ? ' - ' + businessName : '') + ')',
-    'Phone: ' + phone,
-    'Item: 20L ' + waterType + ' | ' + serviceType,
-    'Quantity: ' + quantity + ' x Rs. ' + unitPrice + ' = Rs. ' + total,
-    'Payment: ' + paymentMethod,
-    serviceType === 'Home Delivery' ? ('Address: ' + address + ', ' + locality) : 'Pickup: Self-service',
-    serviceType === 'Home Delivery' ? ('Preferred Time (Request): ' + preferredTime) : '',
-    instructions ? ('Instructions: ' + instructions) : '',
-    '',
-    'Note: Customer brings own empty 20L can. Please confirm availability with the customer.'
-  ].filter(Boolean).join('\\n');
-
-  MailApp.sendEmail(BUSINESS_EMAIL, subject, bodyText);
-
-  return jsonResponse_({
-    ok: true,
-    order: {
-      orderId, createdAt, createdDate, customerName, phone, customerType,
-      businessName, canSize: '20L', waterType, serviceType, quantity,
-      unitPrice, total, address, locality, preferredDeliveryTime: preferredTime,
-      confirmedDeliveryTime: '', paymentMethod, additionalInstructions: instructions,
-      status: 'Pending', lastUpdatedAt: createdAt
-    }
-  });
-}
-
-function handleAdminListOrders_() {
-  const ss = getSpreadsheet_();
-  const sheet = ss.getSheetByName(ORDERS_SHEET);
-  const rows = sheet.getDataRange().getValues();
-  const orders = [];
-  for (let i = rows.length - 1; i >= 1; i--) {
-    const r = rows[i];
-    orders.push({
-      orderId: r[0], createdAt: r[1], createdDate: r[2], customerName: r[3],
-      phone: String(r[4]), customerType: r[5], businessName: r[6], canSize: r[7],
-      waterType: r[8], serviceType: r[9], quantity: Number(r[10]),
-      unitPrice: Number(r[11]), total: Number(r[12]), address: r[13],
-      locality: r[14], preferredDeliveryTime: r[15], confirmedDeliveryTime: r[16],
-      paymentMethod: r[17], additionalInstructions: r[18], status: r[19],
-      lastUpdatedAt: r[20]
-    });
-  }
-  return jsonResponse_({ ok: true, orders });
-}
-
-function handleAdminUpdateOrder_(p) {
-  if (VALID_STATUSES.indexOf(p.status) === -1) {
-    return jsonResponse_({ ok: false, error: 'Invalid status' });
-  }
-  const ss = getSpreadsheet_();
-  const sheet = ss.getSheetByName(ORDERS_SHEET);
-  const rows = sheet.getDataRange().getValues();
-  const updatedAt = formatIST_(new Date());
-
-  for (let i = 1; i < rows.length; i++) {
-    if (rows[i][0] === p.orderId) {
-      sheet.getRange(i + 1, 17).setValue(sanitize_(p.confirmedDeliveryTime, 60));
-      sheet.getRange(i + 1, 20).setValue(p.status);
-      sheet.getRange(i + 1, 21).setValue(updatedAt);
-      return jsonResponse_({ ok: true, lastUpdatedAt: updatedAt });
-    }
-  }
-  return jsonResponse_({ ok: false, error: 'Order not found' });
-}
-
-function handleUpdateReportTime_(timeStr) {
-  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(timeStr || '')) {
-    return jsonResponse_({ ok: false, error: 'Time must be HH:MM (24-hour IST)' });
-  }
-  const ss = getSpreadsheet_();
-  const cfg = ss.getSheetByName(CONFIG_SHEET);
-  const rows = cfg.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (rows[i][0] === 'DAILY_REPORT_TIME') {
-      cfg.getRange(i + 1, 2).setValue(timeStr);
-    }
-  }
-  scheduleDailyReportTrigger_(timeStr);
-  return jsonResponse_({ ok: true, reportTime: timeStr });
-}
-
-function scheduleDailyReportTrigger_(timeStr) {
-  const parts = timeStr.split(':');
-  const hour = parseInt(parts[0], 10);
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'sendDailyCalendarReport') {
-      ScriptApp.deleteTrigger(t);
-    }
-  });
-  ScriptApp.newTrigger('sendDailyCalendarReport')
-    .timeBased()
-    .atHour(hour)
-    .everyDays(1)
-    .inTimezone(TIMEZONE)
-    .create();
-}
-
-/**
- * Calendar-day only report in IST (Asia/Kolkata):
- * Includes all orders created on today's calendar date up to report send time,
- * across every status (Pending, Confirmed, Out for delivery, Delivered, Cancelled).
- */
-function sendDailyCalendarReport() {
-  const now = new Date();
-  const todayIST = formatDateIST_(now);
-  const reportTimestamp = formatIST_(now);
-  const ss = getSpreadsheet_();
-  const sheet = ss.getSheetByName(ORDERS_SHEET);
-  const rows = sheet.getDataRange().getValues();
-
-  const todaysOrders = [];
-  let grandTotal = 0;
-  let totalCans = 0;
-
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i];
-    if (String(r[2]) === todayIST) {
-      todaysOrders.push(r);
-      totalCans += Number(r[10]) || 0;
-      grandTotal += Number(r[12]) || 0;
-    }
-  }
-
-  let html = '<h2>Abhi Mineral Water Plant - Daily Report (' + todayIST + ')</h2>';
-  html += '<p>Generated at (IST): <strong>' + reportTimestamp + '</strong><br>';
-  html += 'Total Orders: <strong>' + todaysOrders.length + '</strong> | Total 20L Cans: <strong>' + totalCans + '</strong> | Total Value: <strong>Rs. ' + grandTotal + '</strong></p>';
-
-  if (todaysOrders.length === 0) {
-    html += '<p>No orders received on ' + todayIST + ' up to ' + reportTimestamp + '.</p>';
-  } else {
-    html += '<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:12px;">';
-    html += '<tr style="background:#EAF6FC;"><th>Order ID</th><th>Customer</th><th>Phone</th><th>Type</th><th>Locality</th><th>Water</th><th>Service</th><th>Qty</th><th>Unit</th><th>Total</th><th>Payment</th><th>Pref. Time</th><th>Status</th></tr>';
-    todaysOrders.forEach(function (r) {
-      html += '<tr><td>' + r[0] + '</td><td>' + r[3] + (r[6] ? ' (' + r[6] + ')' : '') + '</td><td>' + r[4] + '</td><td>' + r[5] + '</td><td>' + (r[14] || '-') + '</td><td>' + r[8] + '</td><td>' + r[9] + '</td><td>' + r[10] + '</td><td>Rs.' + r[11] + '</td><td>Rs.' + r[12] + '</td><td>' + r[17] + '</td><td>' + (r[15] || '-') + '</td><td><strong>' + r[19] + '</strong></td></tr>';
-    });
-    html += '</table>';
-  }
-
-  MailApp.sendEmail({
-    to: BUSINESS_EMAIL,
-    subject: '[ABHI Daily Report] ' + todayIST + ' (' + todaysOrders.length + ' orders)',
-    htmlBody: html
-  });
-}
-`;
-
-// ============================================================================
-// 4. APPROVED BRAND LOGO LOCKUP (SVG FAITHFUL TO PDF ARTWORK)
-//    Sunburst + Red Om + Dimensional Blue Telugu "అభి" + Red "వాటర్ ప్లాంట్" + Waves
+// 3. APPROVED BRAND LOGO LOCKUP (SVG)
 // ============================================================================
 
 function AbhiBrandLogo({ variant = 'full', className = '' }) {
-  // Generate 22 sunburst rays matching the wavy red sun emblem on the left
   const rays = useMemo(() => {
     const count = 22;
     const cx = 82;
@@ -737,7 +521,9 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
       const yTip = cy + rOuter * Math.sin(rad);
       const x2 = cx + rInner * Math.cos(radR);
       const y2 = cy + rInner * Math.sin(radR);
-      list.push(`M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${(cx + (rInner + 10) * Math.cos(radL)).toFixed(1)} ${(cy + (rInner + 10) * Math.sin(radL)).toFixed(1)} ${xTip.toFixed(1)} ${yTip.toFixed(1)} Q ${(cx + (rInner + 10) * Math.cos(radR)).toFixed(1)} ${(cy + (rInner + 10) * Math.sin(radR)).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)} Z`);
+      list.push(
+        `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${(cx + (rInner + 10) * Math.cos(radL)).toFixed(1)} ${(cy + (rInner + 10) * Math.sin(radL)).toFixed(1)} ${xTip.toFixed(1)} ${yTip.toFixed(1)} Q ${(cx + (rInner + 10) * Math.cos(radR)).toFixed(1)} ${(cy + (rInner + 10) * Math.sin(radR)).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)} Z`
+      );
     }
     return list;
   }, []);
@@ -758,15 +544,7 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
               <path key={idx} d={d} fill="#E90303" />
             ))}
             <circle cx="82" cy="68" r="33" fill="url(#abhiSunCompact)" stroke="#EB2D1F" strokeWidth="3" />
-            <text
-              x="82"
-              y="81"
-              textAnchor="middle"
-              fill="#C80000"
-              fontSize="42"
-              fontWeight="800"
-              fontFamily="serif"
-            >
+            <text x="82" y="81" textAnchor="middle" fill="#C80000" fontSize="42" fontWeight="800" fontFamily="serif">
               ॐ
             </text>
           </g>
@@ -774,19 +552,13 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
         <div className="leading-none">
           <div
             className="text-xl sm:text-2xl font-extrabold tracking-tight"
-            style={{
-              color: '#00387F',
-              fontFamily: "'Noto Sans Telugu', sans-serif"
-            }}
+            style={{ color: '#00387F', fontFamily: "'Noto Sans Telugu', sans-serif" }}
           >
             అభి
           </div>
           <div
             className="text-xs sm:text-sm font-bold -mt-0.5"
-            style={{
-              color: '#E90303',
-              fontFamily: "'Noto Sans Telugu', sans-serif"
-            }}
+            style={{ color: '#E90303', fontFamily: "'Noto Sans Telugu', sans-serif" }}
           >
             వాటర్ ప్లాంట్
           </div>
@@ -829,26 +601,16 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
           </filter>
         </defs>
 
-        {/* Red & Yellow Sunburst Emblem with Red Om (ॐ) */}
         <g>
           {rays.map((d, idx) => (
             <path key={idx} d={d} fill="#E90303" />
           ))}
           <circle cx="82" cy="68" r="33" fill="url(#abhiSunGrad)" stroke="#EB2D1F" strokeWidth="3" />
-          <text
-            x="82"
-            y="81"
-            textAnchor="middle"
-            fill="#C80000"
-            fontSize="42"
-            fontWeight="800"
-            fontFamily="serif"
-          >
+          <text x="82" y="81" textAnchor="middle" fill="#C80000" fontSize="42" fontWeight="800" fontFamily="serif">
             ॐ
           </text>
         </g>
 
-        {/* Main Stylized Blue Telugu Wordmark: అభి */}
         <g filter="url(#abhiShadow)">
           <text
             x="325"
@@ -867,26 +629,10 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
           </text>
         </g>
 
-        {/* Blue Water Waves & Splash Motif along bottom and sides */}
-        <path
-          d="M 0 185 Q 55 158 110 198 T 265 204 T 420 195 T 520 175 L 520 245 L 0 245 Z"
-          fill="url(#abhiWaveLight)"
-        />
-        <path
-          d="M 0 202 Q 80 180 165 212 T 345 210 T 520 192 L 520 245 L 0 245 Z"
-          fill="url(#abhiWaveGrad)"
-          opacity="0.9"
-        />
-        <path
-          d="M 12 195 Q 95 218 190 205 T 390 218 T 512 196"
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="3"
-          strokeLinecap="round"
-          opacity="0.7"
-        />
+        <path d="M 0 185 Q 55 158 110 198 T 265 204 T 420 195 T 520 175 L 520 245 L 0 245 Z" fill="url(#abhiWaveLight)" />
+        <path d="M 0 202 Q 80 180 165 212 T 345 210 T 520 192 L 520 245 L 0 245 Z" fill="url(#abhiWaveGrad)" opacity="0.9" />
+        <path d="M 12 195 Q 95 218 190 205 T 390 218 T 512 196" fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" opacity="0.7" />
 
-        {/* Splash Droplets Left & Right */}
         <g fill="#46B0EA" stroke="#00589E" strokeWidth="1.2">
           <path d="M 32 162 C 25 148 16 135 22 126 C 28 122 36 136 32 162 Z" />
           <circle cx="48" cy="146" r="5" />
@@ -898,7 +644,6 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
           <circle cx="502" cy="172" r="4" />
         </g>
 
-        {/* Subtle bubbles in wave */}
         <g fill="#FFFFFF" opacity="0.55">
           <circle cx="74" cy="226" r="4" />
           <circle cx="122" cy="218" r="3" />
@@ -908,7 +653,6 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
           <circle cx="432" cy="228" r="3.5" />
         </g>
 
-        {/* Red Telugu Descriptor: వాటర్ ప్లాంట్ */}
         <g filter="url(#abhiShadow)">
           <text
             x="275"
@@ -931,108 +675,180 @@ function AbhiBrandLogo({ variant = 'full', className = '' }) {
 }
 
 // ============================================================================
-// 5. MAIN APPLICATION COMPONENT
+// 4. MAIN APPLICATION COMPONENT (WITH BROWSER BACK-BUTTON GUARD)
 // ============================================================================
 
 export default function App() {
-  // Language defaults to Telugu ('te') per spec section 6
   const [lang, setLang] = useState('te');
   const [activePage, setActivePage] = useState('home');
+  const [orderStep, setOrderStep] = useState('form'); // 'form' | 'review' | 'success'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Pre-selected order options when clicking "Order This Option" from Pricing
   const [orderPreset, setOrderPreset] = useState({
     waterType: 'Normal Water',
     serviceType: 'Home Delivery'
   });
 
-  // Orders store (localStorage fallback for instant preview + optional live Apps Script sync)
   const [orders, setOrders] = useState(() => {
     try {
-      const saved = localStorage.getItem('abhi_orders_v2');
+      const saved = localStorage.getItem('abhi_orders_v3');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
   });
 
-  // Owner-maintainable delivery areas (starts empty — never invent localities!)
   const [deliveryAreas, setDeliveryAreas] = useState(() => {
     try {
-      const saved = localStorage.getItem('abhi_delivery_areas_v2');
+      const saved = localStorage.getItem('abhi_delivery_areas_v3');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
   });
 
-  // Configurable daily report time (IST)
+  const [plantMapsUrl, setPlantMapsUrl] = useState(() => {
+    try {
+      return localStorage.getItem('abhi_plant_maps_url_v3') || DEFAULT_PLANT_MAPS_URL;
+    } catch {
+      return DEFAULT_PLANT_MAPS_URL;
+    }
+  });
+
   const [reportTimeIST, setReportTimeIST] = useState(() => {
     try {
-      return localStorage.getItem('abhi_report_time_v2') || '12:00';
+      return localStorage.getItem('abhi_report_time_v3') || '12:00';
     } catch {
       return '12:00';
     }
   });
 
-  // Live Google Apps Script Web App URL (defaults to deployed backend for all visitors)
   const [appsScriptUrl, setAppsScriptUrl] = useState(() => {
     try {
-      return localStorage.getItem('abhi_apps_script_url_v2') || DEFAULT_APPS_SCRIPT_URL;
+      return localStorage.getItem('abhi_apps_script_url_v3') || DEFAULT_APPS_SCRIPT_URL;
     } catch {
       return DEFAULT_APPS_SCRIPT_URL;
     }
   });
 
-  // Persist local state safely
+  // ---- PHONE / BROWSER BACK BUTTON FIX (KEEPS USER INSIDE WEBSITE) ----
+  const isPoppingHistory = useRef(false);
+
+  useEffect(() => {
+    if (!window.history.state || !window.history.state.abhiApp) {
+      window.history.replaceState({ abhiApp: true, page: 'home', step: 'form', base: true }, '');
+      window.history.pushState({ abhiApp: true, page: 'home', step: 'form' }, '');
+    }
+
+    const handlePopState = (event) => {
+      isPoppingHistory.current = true;
+      setMobileMenuOpen(false);
+      const st = event.state;
+      if (st && st.abhiApp) {
+        setActivePage(st.page || 'home');
+        setOrderStep(st.step || 'form');
+        if (st.base) {
+          window.history.pushState({ abhiApp: true, page: 'home', step: 'form' }, '');
+        }
+      } else {
+        setActivePage('home');
+        setOrderStep('form');
+        window.history.pushState({ abhiApp: true, page: 'home', step: 'form' }, '');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setTimeout(() => {
+        isPoppingHistory.current = false;
+      }, 50);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = (page, nextOrderStep = 'form') => {
+    setActivePage(page);
+    setOrderStep(nextOrderStep);
+    setMobileMenuOpen(false);
+    if (!isPoppingHistory.current) {
+      window.history.pushState({ abhiApp: true, page, step: nextOrderStep }, '');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const changeOrderStep = (nextStep) => {
+    setOrderStep(nextStep);
+    if (!isPoppingHistory.current) {
+      window.history.pushState({ abhiApp: true, page: 'order', step: nextStep }, '');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Sync public config (delivery areas, plant maps URL) from Google Sheets on load
+  useEffect(() => {
+    if (!appsScriptUrl.trim()) return;
+    let cancelled = false;
+    fetch(appsScriptUrl.trim(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'getPublicConfig' })
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled || !data?.ok || !data.config) return;
+        if (Array.isArray(data.config.deliveryAreas)) {
+          setDeliveryAreas(data.config.deliveryAreas);
+        }
+        if (typeof data.config.plantMapsUrl === 'string' && data.config.plantMapsUrl) {
+          setPlantMapsUrl(data.config.plantMapsUrl);
+        }
+        if (data.config.reportTimeIST) {
+          setReportTimeIST(data.config.reportTimeIST);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [appsScriptUrl]);
+
   useEffect(() => {
     try {
-      localStorage.setItem('abhi_orders_v2', JSON.stringify(orders));
-    } catch {
-      // ignore storage quota errors
-    }
+      localStorage.setItem('abhi_orders_v3', JSON.stringify(orders));
+    } catch {}
   }, [orders]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('abhi_delivery_areas_v2', JSON.stringify(deliveryAreas));
-    } catch {
-      // ignore
-    }
+      localStorage.setItem('abhi_delivery_areas_v3', JSON.stringify(deliveryAreas));
+    } catch {}
   }, [deliveryAreas]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('abhi_report_time_v2', reportTimeIST);
-    } catch {
-      // ignore
-    }
+      localStorage.setItem('abhi_plant_maps_url_v3', plantMapsUrl);
+    } catch {}
+  }, [plantMapsUrl]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('abhi_report_time_v3', reportTimeIST);
+    } catch {}
   }, [reportTimeIST]);
 
   useEffect(() => {
     try {
-      localStorage.setItem('abhi_apps_script_url_v2', appsScriptUrl);
-    } catch {
-      // ignore
-    }
+      localStorage.setItem('abhi_apps_script_url_v3', appsScriptUrl);
+    } catch {}
   }, [appsScriptUrl]);
 
   const t = COPY[lang];
 
-  const navigate = (page) => {
-    setActivePage(page);
-    setMobileMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const handleOrderWithPreset = (waterType, serviceType) => {
     setOrderPreset({ waterType, serviceType });
-    navigate('order');
+    navigate('order', 'form');
   };
 
-  // Save order to live Apps Script if configured, else save locally for preview
   const handleCreateOrder = async (payload) => {
-    // Recalculate price independently before saving
     const calc = calculatePricing(payload.waterType, payload.serviceType, payload.quantity);
     const nowIST = getNowIST();
     const todayIST = getTodayDateIST();
@@ -1054,7 +870,6 @@ export default function App() {
       return data.order;
     }
 
-    // Local preview persistence (simulates Apps Script backend)
     const newOrder = {
       orderId: `ABHI-${todayIST.replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`,
       createdAt: nowIST,
@@ -1062,8 +877,11 @@ export default function App() {
       customerName: payload.customerName.trim(),
       phone: payload.phone.trim(),
       customerType: payload.customerType,
-      businessName: payload.customerType === 'Business' ? payload.businessName.trim() : '',
-      canSize: '20L',
+      businessName:
+        payload.customerType === 'Business' || payload.customerType === 'Functions / Events'
+          ? payload.businessName.trim()
+          : '',
+      canSize: calc.canSize,
       waterType: payload.waterType,
       serviceType: payload.serviceType,
       quantity: calc.quantity,
@@ -1077,7 +895,9 @@ export default function App() {
       paymentMethod: payload.paymentMethod,
       additionalInstructions: payload.additionalInstructions.trim(),
       status: 'Pending',
-      lastUpdatedAt: nowIST
+      lastUpdatedAt: nowIST,
+      gpsLink: payload.serviceType === 'Home Delivery' ? payload.gpsLink || '' : '',
+      orderMode: payload.isEmergencyOrBulk ? 'Emergency / Bulk' : 'Regular'
     };
 
     setOrders((prev) => [newOrder, ...prev]);
@@ -1103,7 +923,6 @@ export default function App() {
             : "'Inter', 'Noto Sans Telugu', system-ui, sans-serif"
       }}
     >
-      {/* Load Noto Sans Telugu + Inter Google Fonts & Print Styles */}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Telugu:wght@400;500;600;700;800;900&display=swap');
         @media print {
@@ -1115,7 +934,6 @@ export default function App() {
       {/* ==================== HEADER ==================== */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-[#EAF6FC] shadow-sm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3">
-          {/* Compact Brand Lockup */}
           <button
             type="button"
             onClick={() => navigate('home')}
@@ -1125,7 +943,6 @@ export default function App() {
             <AbhiBrandLogo variant="compact" />
           </button>
 
-          {/* Desktop Navigation */}
           <nav className="hidden lg:flex items-center gap-1">
             {navItems.map((item) => (
               <button
@@ -1143,9 +960,7 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Right Controls: Language Toggle + Admin + Mobile Menu */}
           <div className="flex items-center gap-2">
-            {/* Telugu / English Toggle */}
             <div
               className="inline-flex items-center rounded-full bg-[#EAF6FC] p-1 border border-[#66C2F2]/40"
               role="group"
@@ -1155,9 +970,7 @@ export default function App() {
                 type="button"
                 onClick={() => setLang('te')}
                 className={`px-2.5 sm:px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-all ${
-                  lang === 'te'
-                    ? 'bg-[#00589E] text-white shadow-sm'
-                    : 'text-[#00387F] hover:text-[#00589E]'
+                  lang === 'te' ? 'bg-[#00589E] text-white shadow-sm' : 'text-[#00387F] hover:text-[#00589E]'
                 }`}
               >
                 తెలుగు
@@ -1166,16 +979,13 @@ export default function App() {
                 type="button"
                 onClick={() => setLang('en')}
                 className={`px-2.5 sm:px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold transition-all ${
-                  lang === 'en'
-                    ? 'bg-[#00589E] text-white shadow-sm'
-                    : 'text-[#00387F] hover:text-[#00589E]'
+                  lang === 'en' ? 'bg-[#00589E] text-white shadow-sm' : 'text-[#00387F] hover:text-[#00589E]'
                 }`}
               >
                 EN
               </button>
             </div>
 
-            {/* Owner Admin Button */}
             <button
               type="button"
               onClick={() => navigate('admin')}
@@ -1189,7 +999,6 @@ export default function App() {
               {t.nav.admin}
             </button>
 
-            {/* Mobile Menu Button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -1201,7 +1010,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="lg:hidden bg-white border-t border-[#EAF6FC] px-4 py-3 space-y-1 shadow-lg">
             {navItems.map((item) => (
@@ -1222,9 +1030,7 @@ export default function App() {
               type="button"
               onClick={() => navigate('admin')}
               className={`w-full text-left px-4 py-3 rounded-xl text-base font-semibold flex items-center gap-2 ${
-                activePage === 'admin'
-                  ? 'bg-[#00387F] text-white'
-                  : 'text-[#00387F] bg-[#EAF6FC]/60'
+                activePage === 'admin' ? 'bg-[#00387F] text-white' : 'text-[#00387F] bg-[#EAF6FC]/60'
               }`}
             >
               <Shield className="w-4 h-4" />
@@ -1241,30 +1047,41 @@ export default function App() {
             t={t}
             navigate={navigate}
             onOrderPreset={handleOrderWithPreset}
+            plantMapsUrl={plantMapsUrl}
           />
         )}
         {activePage === 'pricing' && (
-          <PricingPage t={t} onOrderPreset={handleOrderWithPreset} />
+          <PricingPage
+            t={t}
+            onOrderPreset={handleOrderWithPreset}
+          />
         )}
         {activePage === 'order' && (
           <OrderPage
             t={t}
+            step={orderStep}
+            setStep={changeOrderStep}
             preset={orderPreset}
             onSubmitOrder={handleCreateOrder}
-            appsScriptConnected={Boolean(appsScriptUrl.trim())}
+            deliveryAreas={deliveryAreas}
+            plantMapsUrl={plantMapsUrl}
           />
         )}
         {activePage === 'areas' && (
           <DeliveryAreasPage t={t} areas={deliveryAreas} navigate={navigate} />
         )}
         {activePage === 'about' && <AboutPage t={t} navigate={navigate} />}
-        {activePage === 'contact' && <ContactPage t={t} navigate={navigate} />}
+        {activePage === 'contact' && (
+          <ContactPage t={t} navigate={navigate} plantMapsUrl={plantMapsUrl} />
+        )}
         {activePage === 'admin' && (
           <AdminDashboard
             orders={orders}
             setOrders={setOrders}
             deliveryAreas={deliveryAreas}
             setDeliveryAreas={setDeliveryAreas}
+            plantMapsUrl={plantMapsUrl}
+            setPlantMapsUrl={setPlantMapsUrl}
             reportTimeIST={reportTimeIST}
             setReportTimeIST={setReportTimeIST}
             appsScriptUrl={appsScriptUrl}
@@ -1276,17 +1093,15 @@ export default function App() {
       {/* ==================== FOOTER ==================== */}
       <footer className="bg-[#00387F] text-white mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 grid grid-cols-1 md:grid-cols-3 gap-8">
-          {/* Brand */}
           <div className="space-y-3">
             <div className="bg-white rounded-2xl p-3 inline-block max-w-[230px]">
               <AbhiBrandLogo variant="full" />
             </div>
             <p className="text-sm text-[#EAF6FC]/90 leading-relaxed">
-              {BUSINESS_INFO.nameEn} ({BUSINESS_INFO.nameTe}) — 20L Normal Water &amp; Cool Water cans.
+              {BUSINESS_INFO.nameEn} ({BUSINESS_INFO.nameTe}) — 20L Normal Water &amp; 15L Cool Water cans for Homes, Businesses &amp; Functions.
             </p>
           </div>
 
-          {/* Quick Links */}
           <div>
             <h3 className="font-bold text-[#FDF091] mb-3 text-sm uppercase tracking-wider">
               {t.footer.quickLinks}
@@ -1306,27 +1121,31 @@ export default function App() {
             </ul>
           </div>
 
-          {/* Contact */}
           <div>
             <h3 className="font-bold text-[#FDF091] mb-3 text-sm uppercase tracking-wider">
               {t.footer.contactTitle}
             </h3>
             <div className="space-y-2.5 text-sm text-[#EAF6FC]">
               <p className="font-semibold text-white">{BUSINESS_INFO.contactPerson}</p>
-              <a
-                href={`tel:${BUSINESS_INFO.phone}`}
-                className="flex items-center gap-2 hover:text-white"
-              >
+              <a href={`tel:${BUSINESS_INFO.phone}`} className="flex items-center gap-2 hover:text-white">
                 <Phone className="w-4 h-4 text-[#66C2F2]" />
                 <span>{BUSINESS_INFO.phone}</span>
               </a>
-              <a
-                href={`mailto:${BUSINESS_INFO.email}`}
-                className="flex items-center gap-2 hover:text-white break-all"
-              >
+              <a href={`mailto:${BUSINESS_INFO.email}`} className="flex items-center gap-2 hover:text-white break-all">
                 <Mail className="w-4 h-4 text-[#66C2F2] shrink-0" />
                 <span>{BUSINESS_INFO.email}</span>
               </a>
+              {plantMapsUrl && (
+                <a
+                  href={plantMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 mt-1 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#FDF091]" />
+                  {t.hero.plantLocationBtn}
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -1339,15 +1158,35 @@ export default function App() {
 }
 
 // ============================================================================
-// 6. HOME PAGE
+// 5. HOME PAGE
 // ============================================================================
 
-function HomePage({ t, navigate, onOrderPreset }) {
+function HomePage({ t, navigate, onOrderPreset, plantMapsUrl }) {
   const pricingOptions = [
-    { waterType: 'Normal Water', serviceType: 'Self-service', price: 20 },
-    { waterType: 'Normal Water', serviceType: 'Home Delivery', price: 25 },
-    { waterType: 'Cool Water', serviceType: 'Self-service', price: 40 },
-    { waterType: 'Cool Water', serviceType: 'Home Delivery', price: 50 }
+    {
+      waterType: 'Normal Water',
+      canSize: '20L',
+      serviceType: 'Self-service',
+      price: 20
+    },
+    {
+      waterType: 'Normal Water',
+      canSize: '20L',
+      serviceType: 'Home Delivery',
+      price: 25
+    },
+    {
+      waterType: 'Cool Water',
+      canSize: '15L',
+      serviceType: 'Self-service',
+      price: 40
+    },
+    {
+      waterType: 'Cool Water',
+      canSize: '15L',
+      serviceType: 'Home Delivery',
+      price: 50
+    }
   ];
 
   return (
@@ -1355,12 +1194,10 @@ function HomePage({ t, navigate, onOrderPreset }) {
       {/* Hero Section */}
       <section className="bg-gradient-to-b from-[#EAF6FC] via-[#EAF6FC]/60 to-white border-b border-[#EAF6FC]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-14 grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
-          {/* Primary Approved Logo */}
           <div className="bg-white rounded-3xl p-4 sm:p-6 shadow-md border border-[#66C2F2]/30">
             <AbhiBrandLogo variant="full" />
           </div>
 
-          {/* Hero Copy & CTAs */}
           <div className="space-y-5 text-center lg:text-left">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-[#FDF091] text-[#00387F] border border-[#EB2D1F]/20">
               <Droplets className="w-4 h-4 text-[#00589E]" />
@@ -1375,7 +1212,7 @@ function HomePage({ t, navigate, onOrderPreset }) {
               {t.hero.subtitle}
             </p>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center lg:justify-start gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => navigate('order')}
@@ -1387,15 +1224,27 @@ function HomePage({ t, navigate, onOrderPreset }) {
               <button
                 type="button"
                 onClick={() => navigate('pricing')}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white hover:bg-[#EAF6FC] text-[#00387F] font-bold text-base border-2 border-[#1885C8]/40 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white hover:bg-[#EAF6FC] text-[#00387F] font-bold text-base border-2 border-[#1885C8]/40 transition-colors"
               >
                 {t.hero.ctaPricing}
               </button>
+              {plantMapsUrl && (
+                <a
+                  href={plantMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#EAF6FC] hover:bg-[#66C2F2]/30 text-[#00387F] font-bold text-sm border border-[#66C2F2]/50 transition-colors"
+                >
+                  <MapPin className="w-4 h-4 text-[#E90303]" />
+                  {t.hero.plantLocationBtn}
+                </a>
+              )}
             </div>
 
-            <div className="inline-flex items-center gap-2 text-xs sm:text-sm text-[#00387F] bg-[#EAF6FC] px-4 py-2.5 rounded-xl border border-[#66C2F2]/40">
-              <Info className="w-4 h-4 text-[#1885C8] shrink-0" />
-              <span>{t.hero.emptyCanNote}</span>
+            {/* Discount on More Cans, Functions & Emergency Anytime Banner */}
+            <div className="flex items-start gap-2.5 text-left text-xs sm:text-sm text-[#00387F] bg-[#EAF6FC] px-4 py-3 rounded-2xl border border-[#66C2F2]/50">
+              <Tag className="w-5 h-5 text-[#E90303] shrink-0 mt-0.5" />
+              <span className="font-medium leading-relaxed">{t.hero.bulkBanner}</span>
             </div>
           </div>
         </div>
@@ -1412,8 +1261,8 @@ function HomePage({ t, navigate, onOrderPreset }) {
               <div className="w-10 h-10 rounded-xl bg-[#00589E] text-white flex items-center justify-center">
                 {idx === 0 && <Droplets className="w-5 h-5" />}
                 {idx === 1 && <Building2 className="w-5 h-5" />}
-                {idx === 2 && <Store className="w-5 h-5" />}
-                {idx === 3 && <CheckCircle2 className="w-5 h-5" />}
+                {idx === 2 && <Tag className="w-5 h-5" />}
+                {idx === 3 && <Zap className="w-5 h-5" />}
               </div>
               <h2 className="font-bold text-[#00387F] text-base">{item.title}</h2>
               <p className="text-sm text-[#526173] leading-relaxed">{item.desc}</p>
@@ -1441,7 +1290,7 @@ function HomePage({ t, navigate, onOrderPreset }) {
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded-full bg-[#EAF6FC] text-[#00589E]">
-                      20L can
+                      {opt.canSize} can
                     </span>
                     {opt.serviceType === 'Home Delivery' ? (
                       <Truck className="w-5 h-5 text-[#1885C8]" />
@@ -1456,7 +1305,7 @@ function HomePage({ t, navigate, onOrderPreset }) {
                 <div className="pt-2 border-t border-[#EAF6FC] space-y-3">
                   <div className="flex items-baseline gap-1">
                     <span className="text-3xl font-extrabold text-[#00589E]">₹{opt.price}</span>
-                    <span className="text-xs text-[#526173] font-medium">{t.pricing.perCan}</span>
+                    <span className="text-xs text-[#526173] font-medium">/ {opt.canSize} can</span>
                   </div>
                   <button
                     type="button"
@@ -1490,6 +1339,17 @@ function HomePage({ t, navigate, onOrderPreset }) {
               <Phone className="w-4 h-4 text-[#00589E]" />
               {t.contact.callBtn}
             </a>
+            {plantMapsUrl && (
+              <a
+                href={plantMapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#EAF6FC] hover:bg-[#66C2F2]/30 text-[#00387F] font-bold text-sm"
+              >
+                <MapPin className="w-4 h-4 text-[#E90303]" />
+                {t.hero.plantLocationBtn}
+              </a>
+            )}
             <button
               type="button"
               onClick={() => navigate('order')}
@@ -1506,43 +1366,65 @@ function HomePage({ t, navigate, onOrderPreset }) {
 }
 
 // ============================================================================
-// 7. PRODUCTS & PRICING PAGE
+// 6. PRODUCTS & PRICING PAGE
 // ============================================================================
 
 function PricingPage({ t, onOrderPreset }) {
   const rows = [
-    { waterType: 'Normal Water', serviceType: 'Self-service', price: 20 },
-    { waterType: 'Normal Water', serviceType: 'Home Delivery', price: 25 },
-    { waterType: 'Cool Water', serviceType: 'Self-service', price: 40 },
-    { waterType: 'Cool Water', serviceType: 'Home Delivery', price: 50 }
+    {
+      waterType: 'Normal Water',
+      canSize: '20L',
+      serviceType: 'Self-service',
+      price: 20
+    },
+    {
+      waterType: 'Normal Water',
+      canSize: '20L',
+      serviceType: 'Home Delivery',
+      price: 25
+    },
+    {
+      waterType: 'Cool Water',
+      canSize: '15L',
+      serviceType: 'Self-service',
+      price: 40
+    },
+    {
+      waterType: 'Cool Water',
+      canSize: '15L',
+      serviceType: 'Home Delivery',
+      price: 50
+    }
   ];
 
   return (
     <section className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8">
       <div className="text-center space-y-2 max-w-2xl mx-auto">
         <span className="inline-block px-3 py-1 rounded-full bg-[#EAF6FC] text-[#00589E] text-xs font-bold">
-          20L can
+          20L Normal Water &amp; 15L Cool Water
         </span>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#00387F]">{t.pricing.heading}</h1>
         <p className="text-sm sm:text-base text-[#526173]">{t.pricing.subheading}</p>
       </div>
 
-      {/* Responsive Table / Cards */}
       <div className="bg-white rounded-2xl border border-[#66C2F2]/40 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#EAF6FC] text-[#00387F] text-xs sm:text-sm uppercase">
-                <th className="py-4 px-5 font-bold">Water Type</th>
+                <th className="py-4 px-5 font-bold">Water &amp; Can Size</th>
                 <th className="py-4 px-5 font-bold">Service Type</th>
-                <th className="py-4 px-5 font-bold">Price / 20L can</th>
+                <th className="py-4 px-5 font-bold">Price / Can</th>
                 <th className="py-4 px-5 font-bold text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EAF6FC] text-sm sm:text-base">
               {rows.map((r) => (
                 <tr key={`${r.waterType}-${r.serviceType}`} className="hover:bg-[#EAF6FC]/30">
-                  <td className="py-4 px-5 font-bold text-[#00387F]">{r.waterType}</td>
+                  <td className="py-4 px-5">
+                    <span className="font-bold text-[#00387F] block">{r.waterType}</span>
+                    <span className="text-xs font-semibold text-[#1885C8]">{r.canSize} can</span>
+                  </td>
                   <td className="py-4 px-5 text-[#526173] font-medium">{r.serviceType}</td>
                   <td className="py-4 px-5 font-extrabold text-[#00589E] text-lg">₹{r.price}</td>
                   <td className="py-4 px-5 text-right">
@@ -1561,14 +1443,16 @@ function PricingPage({ t, onOrderPreset }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-[#EAF6FC] rounded-2xl p-5 border border-[#66C2F2]/40 flex items-start gap-3">
-          <Info className="w-5 h-5 text-[#00589E] shrink-0 mt-0.5" />
-          <p className="text-sm text-[#00387F] font-medium">{t.pricing.fixedNote}</p>
-        </div>
-        <div className="bg-[#FDF091]/40 rounded-2xl p-5 border border-[#EB2D1F]/20 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-[#E90303] shrink-0 mt-0.5" />
-          <p className="text-sm text-[#1F2937] font-medium">{t.pricing.emptyCanReminder}</p>
+      {/* Discount on More Cans, Functions & Bulk Info */}
+      <div className="bg-[#EAF6FC] rounded-2xl p-5 border border-[#66C2F2]/50 flex items-start gap-3">
+        <Tag className="w-6 h-6 text-[#E90303] shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <h2 className="font-extrabold text-[#00387F] text-sm sm:text-base">
+            {t.pricing.discountNoteTitle}
+          </h2>
+          <p className="text-xs sm:text-sm text-[#1F2937] leading-relaxed">
+            {t.pricing.discountNoteBody}
+          </p>
         </div>
       </div>
     </section>
@@ -1576,26 +1460,76 @@ function PricingPage({ t, onOrderPreset }) {
 }
 
 // ============================================================================
-// 8. ORDER WATER PAGE (MOBILE-FIRST, UNDER 1 MINUTE, ENGLISH-ONLY INPUTS)
+// 7. ORDER WATER PAGE (SAVED ADDRESSES, GPS PIN, 8 AM CUTOFF, BULK & EMERGENCY)
 // ============================================================================
 
-function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
+function OrderPage({
+  t,
+  step,
+  setStep,
+  preset,
+  onSubmitOrder,
+  deliveryAreas,
+  plantMapsUrl
+}) {
+  const istClock = getISTClock();
+  const isAfter8AM = istClock.hour >= 8;
+  const defaultMorningSlot = isAfter8AM
+    ? 'Tomorrow (8:00 AM - 12:00 PM)'
+    : 'Today (8:00 AM - 12:00 PM)';
+
+  const [savedProfile] = useState(() => {
+    try {
+      const raw = localStorage.getItem('abhi_customer_profile_v3');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const [savedAddresses, setSavedAddresses] = useState(() => {
+    try {
+      const raw = localStorage.getItem('abhi_saved_addresses_v3');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [lastOrder] = useState(() => {
+    try {
+      const raw = localStorage.getItem('abhi_last_order_v3');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const firstAddr = savedAddresses[0] || null;
+
   const [form, setForm] = useState({
-    customerName: '',
-    phone: '',
-    customerType: 'Household',
-    businessName: '',
+    customerName: savedProfile?.customerName || '',
+    phone: savedProfile?.phone || '',
+    customerType: savedProfile?.customerType || 'Household',
+    businessName: savedProfile?.businessName || '',
     waterType: preset.waterType || 'Normal Water',
     serviceType: preset.serviceType || 'Home Delivery',
     quantity: 1,
-    address: '',
-    locality: '',
-    preferredDeliveryTime: '',
-    paymentMethod: 'Cash',
+    addressLabel: firstAddr?.label || 'Home',
+    address: firstAddr?.address || '',
+    locality: firstAddr?.locality || '',
+    gpsLink: firstAddr?.gpsLink || '',
+    preferredDeliveryTime: defaultMorningSlot,
+    isEmergencyOrBulk: false,
+    customDeliveryTime: '',
+    paymentMethod: savedProfile?.paymentMethod || 'Cash',
     additionalInstructions: ''
   });
 
-  // Update preset if navigated from Pricing
+  const [selectedAddressId, setSelectedAddressId] = useState(firstAddr?.id || 'new');
+  const [gettingGps, setGettingGps] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+
   useEffect(() => {
     setForm((prev) => ({
       ...prev,
@@ -1605,7 +1539,6 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
   }, [preset]);
 
   const [errors, setErrors] = useState({});
-  const [step, setStep] = useState('form'); // 'form' | 'review' | 'success'
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [createdOrder, setCreatedOrder] = useState(null);
@@ -1618,6 +1551,85 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
       setErrors((prev) => ({ ...prev, [field]: '' }));
     }
   };
+
+  const handleSelectSavedAddress = (addrObj) => {
+    setSelectedAddressId(addrObj.id);
+    setForm((prev) => ({
+      ...prev,
+      addressLabel: addrObj.label || 'Home',
+      address: addrObj.address || '',
+      locality: addrObj.locality || '',
+      gpsLink: addrObj.gpsLink || ''
+    }));
+    setGpsError('');
+  };
+
+  const handleStartNewAddress = () => {
+    setSelectedAddressId('new');
+    setForm((prev) => ({
+      ...prev,
+      addressLabel: prev.customerType === 'Business' ? 'Shop' : 'Home',
+      address: '',
+      locality: '',
+      gpsLink: ''
+    }));
+    setGpsError('');
+  };
+
+  const handleDeleteSavedAddress = (id, e) => {
+    e.stopPropagation();
+    const updated = savedAddresses.filter((a) => a.id !== id);
+    setSavedAddresses(updated);
+    try {
+      localStorage.setItem('abhi_saved_addresses_v3', JSON.stringify(updated));
+    } catch {}
+    if (selectedAddressId === id) {
+      handleStartNewAddress();
+    }
+  };
+
+  const handleRepeatLastOrder = () => {
+    if (!lastOrder) return;
+    setForm((prev) => ({
+      ...prev,
+      waterType: lastOrder.waterType || prev.waterType,
+      serviceType: lastOrder.serviceType || prev.serviceType,
+      quantity: lastOrder.quantity || 1,
+      paymentMethod: lastOrder.paymentMethod || prev.paymentMethod,
+      address: lastOrder.address || prev.address,
+      locality: lastOrder.locality || prev.locality,
+      gpsLink: lastOrder.gpsLink || prev.gpsLink,
+      preferredDeliveryTime: defaultMorningSlot,
+      isEmergencyOrBulk: false
+    }));
+  };
+
+  const handleShareGpsLocation = () => {
+    setGpsError('');
+    if (!navigator.geolocation) {
+      setGpsError('GPS is not supported on this browser. Please type your address above.');
+      return;
+    }
+    setGettingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        const link = `https://maps.google.com/?q=${lat},${lng}`;
+        updateField('gpsLink', link);
+        setGettingGps(false);
+      },
+      () => {
+        setGettingGps(false);
+        setGpsError('Location permission blocked. Please allow location or type your landmark above.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  const resolvedDeliveryTime = form.isEmergencyOrBulk
+    ? form.customDeliveryTime.trim() || 'Emergency / Bulk - Today Anytime'
+    : form.preferredDeliveryTime;
 
   const validateForm = () => {
     const e = {};
@@ -1638,6 +1650,8 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
       } else if (!ENGLISH_TEXT_REGEX.test(form.businessName)) {
         e.businessName = t.order.errors.englishOnly;
       }
+    } else if (form.businessName && !ENGLISH_TEXT_REGEX.test(form.businessName)) {
+      e.businessName = t.order.errors.englishOnly;
     }
 
     const qty = parseInt(form.quantity, 10);
@@ -1658,10 +1672,8 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
         e.locality = t.order.errors.englishOnly;
       }
 
-      if (!form.preferredDeliveryTime.trim()) {
+      if (!resolvedDeliveryTime) {
         e.preferredDeliveryTime = t.order.errors.timeRequired;
-      } else if (!ENGLISH_TEXT_REGEX.test(form.preferredDeliveryTime)) {
-        e.preferredDeliveryTime = t.order.errors.englishOnly;
       }
     }
 
@@ -1678,23 +1690,72 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
     setSubmitError('');
     if (validateForm()) {
       setStep('review');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
   const handleFinalSubmit = async () => {
-    if (submitting) return; // Prevent duplicate submission
+    if (submitting) return;
     setSubmitting(true);
     setSubmitError('');
     try {
+      const cleanPhone = form.phone.replace(/\D/g, '');
       const saved = await onSubmitOrder({
         ...form,
-        phone: form.phone.replace(/\D/g, ''),
-        quantity: parseInt(form.quantity, 10)
+        phone: cleanPhone,
+        quantity: parseInt(form.quantity, 10),
+        preferredDeliveryTime: resolvedDeliveryTime
       });
+
+      try {
+        localStorage.setItem(
+          'abhi_customer_profile_v3',
+          JSON.stringify({
+            customerName: form.customerName.trim(),
+            phone: cleanPhone,
+            customerType: form.customerType,
+            businessName: form.businessName.trim(),
+            paymentMethod: form.paymentMethod
+          })
+        );
+
+        localStorage.setItem(
+          'abhi_last_order_v3',
+          JSON.stringify({
+            waterType: form.waterType,
+            serviceType: form.serviceType,
+            quantity: parseInt(form.quantity, 10),
+            paymentMethod: form.paymentMethod,
+            address: form.address.trim(),
+            locality: form.locality.trim(),
+            gpsLink: form.gpsLink || ''
+          })
+        );
+
+        if (form.serviceType === 'Home Delivery' && form.address.trim()) {
+          const cleanLabel = (form.addressLabel || 'Home').trim().slice(0, 25);
+          const newEntry = {
+            id:
+              selectedAddressId !== 'new'
+                ? selectedAddressId
+                : `addr-${Date.now()}`,
+            label: cleanLabel,
+            address: form.address.trim(),
+            locality: form.locality.trim(),
+            gpsLink: form.gpsLink || ''
+          };
+          const filtered = savedAddresses.filter(
+            (a) =>
+              a.id !== newEntry.id &&
+              a.address.toLowerCase() !== newEntry.address.toLowerCase()
+          );
+          const nextAddresses = [newEntry, ...filtered].slice(0, 6);
+          setSavedAddresses(nextAddresses);
+          localStorage.setItem('abhi_saved_addresses_v3', JSON.stringify(nextAddresses));
+        }
+      } catch {}
+
       setCreatedOrder(saved);
       setStep('success');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setSubmitError(err?.message || t.order.errors.submitFailed);
     } finally {
@@ -1702,24 +1763,18 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
     }
   };
 
-  const resetForm = () => {
-    setForm({
-      customerName: '',
-      phone: '',
-      customerType: 'Household',
-      businessName: '',
-      waterType: 'Normal Water',
-      serviceType: 'Home Delivery',
-      quantity: 1,
-      address: '',
-      locality: '',
-      preferredDeliveryTime: '',
-      paymentMethod: 'Cash',
-      additionalInstructions: ''
-    });
+  const resetForAnotherOrder = () => {
     setErrors({});
     setSubmitError('');
     setCreatedOrder(null);
+    setForm((prev) => ({
+      ...prev,
+      quantity: 1,
+      preferredDeliveryTime: defaultMorningSlot,
+      isEmergencyOrBulk: false,
+      customDeliveryTime: '',
+      additionalInstructions: ''
+    }));
     setStep('form');
   };
 
@@ -1747,7 +1802,7 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
             <div className="flex justify-between">
               <span className="text-[#526173]">Item:</span>
               <span className="font-semibold text-[#1F2937]">
-                20L {createdOrder.waterType} ({createdOrder.serviceType})
+                {createdOrder.canSize || CAN_SIZES[createdOrder.waterType]} {createdOrder.waterType} ({createdOrder.serviceType})
               </span>
             </div>
             <div className="flex justify-between">
@@ -1756,6 +1811,12 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                 {createdOrder.quantity} × ₹{createdOrder.unitPrice}
               </span>
             </div>
+            {createdOrder.serviceType === 'Home Delivery' && (
+              <div className="flex justify-between">
+                <span className="text-[#526173]">Delivery Slot:</span>
+                <span className="font-semibold text-[#00387F]">{createdOrder.preferredDeliveryTime}</span>
+              </div>
+            )}
             <div className="flex justify-between border-t border-[#66C2F2]/40 pt-2 text-base font-extrabold text-[#00589E]">
               <span>{t.order.totalAmount}:</span>
               <span>₹{createdOrder.total}</span>
@@ -1768,7 +1829,7 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
 
           <button
             type="button"
-            onClick={resetForm}
+            onClick={resetForAnotherOrder}
             className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#00589E] hover:bg-[#00387F] text-white font-bold"
           >
             {t.order.newOrderBtn}
@@ -1779,16 +1840,35 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
   }
 
   return (
-    <section className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+    <section className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-5">
       <div className="text-center space-y-2">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-[#00387F]">{t.order.heading}</h1>
         <p className="text-sm sm:text-base text-[#526173]">{t.order.subheading}</p>
       </div>
 
-      {/* English-only input reminder */}
-      <div className="bg-[#EAF6FC] border border-[#66C2F2]/50 rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-[#00387F]">
-        <Info className="w-4 h-4 text-[#00589E] shrink-0 mt-0.5" />
-        <span>{t.order.englishNotice}</span>
+      {/* 1-Tap Repeat Last Order Banner for Daily Repeat Customers */}
+      {step === 'form' && lastOrder && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs sm:text-sm">
+            <span className="font-extrabold text-emerald-900 block">{t.order.repeatBannerTitle}</span>
+            <span className="text-emerald-800">
+              {lastOrder.quantity} × {CAN_SIZES[lastOrder.waterType]} {lastOrder.waterType} ({lastOrder.serviceType})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRepeatLastOrder}
+            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shrink-0"
+          >
+            {t.order.repeatBannerBtn}
+          </button>
+        </div>
+      )}
+
+      {/* Discount on More Cans, Functions & Emergency Anytime Banner */}
+      <div className="bg-[#FDF091]/45 border border-[#EB2D1F]/25 rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-[#00387F]">
+        <Tag className="w-4 h-4 text-[#E90303] shrink-0 mt-0.5" />
+        <span className="font-medium">{t.order.bulkNotice}</span>
       </div>
 
       {step === 'review' ? (
@@ -1807,16 +1887,16 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                 <span className="text-xs text-[#526173] block">Phone</span>
                 <span className="font-bold text-[#1F2937]">{form.phone.replace(/\D/g, '')}</span>
               </div>
-              {form.customerType === 'Business' && (
+              {form.businessName && (
                 <div>
-                  <span className="text-xs text-[#526173] block">Business Name</span>
+                  <span className="text-xs text-[#526173] block">Business / Event Name</span>
                   <span className="font-bold text-[#1F2937]">{form.businessName}</span>
                 </div>
               )}
               <div>
                 <span className="text-xs text-[#526173] block">Product &amp; Service</span>
                 <span className="font-bold text-[#00387F]">
-                  20L {form.waterType} — {form.serviceType}
+                  {pricing.canSize} {form.waterType} — {form.serviceType}
                 </span>
               </div>
               <div>
@@ -1830,10 +1910,20 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                     <span className="font-bold text-[#1F2937]">
                       {form.address}, {form.locality}
                     </span>
+                    {form.gpsLink && (
+                      <a
+                        href={form.gpsLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 ml-2 underline"
+                      >
+                        <MapPin className="w-3.5 h-3.5" /> GPS Pin Attached
+                      </a>
+                    )}
                   </div>
                   <div>
-                    <span className="text-xs text-[#526173] block">Preferred Delivery Time</span>
-                    <span className="font-bold text-[#1F2937]">{form.preferredDeliveryTime}</span>
+                    <span className="text-xs text-[#526173] block">Delivery Slot / Time</span>
+                    <span className="font-bold text-[#00387F]">{resolvedDeliveryTime}</span>
                   </div>
                 </>
               )}
@@ -1897,7 +1987,10 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                   {t.order.waterType} *
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {['Normal Water', 'Cool Water'].map((wt) => (
+                  {[
+                    { wt: 'Normal Water', sz: '20L' },
+                    { wt: 'Cool Water', sz: '15L' }
+                  ].map(({ wt, sz }) => (
                     <button
                       key={wt}
                       type="button"
@@ -1908,7 +2001,8 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                           : 'bg-white text-[#00387F] border-[#EAF6FC] hover:border-[#46B0EA]'
                       }`}
                     >
-                      {wt}
+                      <span className="block">{wt}</span>
+                      <span className="text-[11px] opacity-85">({sz} can)</span>
                     </button>
                   ))}
                 </div>
@@ -1937,14 +2031,32 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
               </div>
             </div>
 
-            {/* Can Size (Fixed 20L) & Quantity */}
+            {/* Self-service Plant Location shortcut */}
+            {form.serviceType === 'Self-service' && plantMapsUrl && (
+              <div className="bg-[#EAF6FC] rounded-2xl p-3.5 flex items-center justify-between gap-3 border border-[#66C2F2]/40">
+                <span className="text-xs font-bold text-[#00387F]">
+                  Need directions to Abhi Mineral Water Plant?
+                </span>
+                <a
+                  href={plantMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00589E] text-white text-xs font-bold shrink-0"
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  {t.hero.plantLocationBtn}
+                </a>
+              </div>
+            )}
+
+            {/* Can Size (20L Normal / 15L Cool) & Quantity with Quick Chips */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-[#00387F] mb-1.5">
                   {t.order.canSize}
                 </label>
                 <div className="px-4 py-3 rounded-xl bg-[#EAF6FC] text-[#00387F] font-bold text-sm border border-[#66C2F2]/40">
-                  20L can (Fixed)
+                  {pricing.canSize} can
                 </div>
               </div>
 
@@ -1964,7 +2076,7 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                   <input
                     type="number"
                     min="1"
-                    max="500"
+                    max="1000"
                     value={form.quantity}
                     onChange={(e) => updateField('quantity', e.target.value)}
                     className="flex-1 text-center py-2.5 px-3 rounded-xl border border-slate-300 font-bold text-[#00387F] focus:outline-none focus:ring-2 focus:ring-[#1885C8]"
@@ -1977,6 +2089,22 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                   >
                     <Plus className="w-4 h-4" />
                   </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {[1, 2, 3, 5, 10].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => updateField('quantity', q)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border ${
+                        Number(form.quantity) === q
+                          ? 'bg-[#00589E] text-white border-[#00589E]'
+                          : 'bg-[#EAF6FC] text-[#00387F] border-transparent'
+                      }`}
+                    >
+                      {q}
+                    </button>
+                  ))}
                 </div>
                 {errors.quantity && <p className="text-xs text-[#E90303] mt-1">{errors.quantity}</p>}
               </div>
@@ -2017,42 +2145,50 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
               </div>
             </div>
 
-            {/* Customer Type & Business Name */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-bold text-[#00387F] mb-1.5">
-                  {t.order.customerType} *
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { val: 'Household', icon: HomeIcon },
-                    { val: 'Business', icon: Building2 }
-                  ].map(({ val, icon: Icon }) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => updateField('customerType', val)}
-                      className={`py-2.5 px-3 rounded-xl text-sm font-bold border-2 flex items-center justify-center gap-1.5 ${
-                        form.customerType === val
-                          ? 'bg-[#EAF6FC] text-[#00387F] border-[#00589E]'
-                          : 'bg-white text-[#526173] border-slate-200'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {val}
-                    </button>
-                  ))}
-                </div>
+            {/* Customer Type: Household, Business, Functions / Events */}
+            <div className="space-y-3">
+              <label className="block text-sm font-bold text-[#00387F]">
+                {t.order.customerType} *
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { val: 'Household', icon: HomeIcon },
+                  { val: 'Business', icon: Building2 },
+                  { val: 'Functions / Events', icon: PartyPopper }
+                ].map(({ val, icon: Icon }) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      updateField('customerType', val);
+                      if (val === 'Functions / Events') {
+                        updateField('isEmergencyOrBulk', true);
+                      }
+                    }}
+                    className={`py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border-2 flex flex-col sm:flex-row items-center justify-center gap-1.5 ${
+                      form.customerType === val
+                        ? 'bg-[#EAF6FC] text-[#00387F] border-[#00589E]'
+                        : 'bg-white text-[#526173] border-slate-200'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="text-center">{val}</span>
+                  </button>
+                ))}
               </div>
 
-              {form.customerType === 'Business' && (
+              {(form.customerType === 'Business' || form.customerType === 'Functions / Events') && (
                 <div>
                   <label className="block text-sm font-bold text-[#00387F] mb-1.5">
-                    {t.order.businessName} *
+                    {t.order.businessName} {form.customerType === 'Business' ? '*' : '(Optional)'}
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Sri Sai Traders"
+                    placeholder={
+                      form.customerType === 'Functions / Events'
+                        ? 'e.g. Sri Rama Function Hall / Wedding'
+                        : 'e.g. Sri Sai Traders'
+                    }
                     value={form.businessName}
                     onChange={(e) => updateField('businessName', e.target.value)}
                     className="w-full py-3 px-4 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#1885C8]"
@@ -2064,9 +2200,114 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
               )}
             </div>
 
-            {/* Conditional Home Delivery Fields (Hidden for Self-service) */}
+            {/* Conditional Home Delivery Fields */}
             {form.serviceType === 'Home Delivery' && (
               <div className="space-y-4 p-4 rounded-2xl bg-[#EAF6FC]/60 border border-[#66C2F2]/40">
+                {savedAddresses.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="text-xs font-bold text-[#00387F] flex items-center gap-1.5">
+                      <Bookmark className="w-3.5 h-3.5 text-[#00589E]" />
+                      {t.order.savedAddressesLabel}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {savedAddresses.map((addr) => (
+                        <div
+                          key={addr.id}
+                          onClick={() => handleSelectSavedAddress(addr)}
+                          role="button"
+                          tabIndex={0}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                            selectedAddressId === addr.id
+                              ? 'bg-[#00589E] text-white border-[#00589E]'
+                              : 'bg-white text-[#00387F] border-[#66C2F2]/60 hover:bg-[#EAF6FC]'
+                          }`}
+                        >
+                          <span>{addr.label}</span>
+                          {addr.gpsLink && <MapPin className="w-3 h-3 text-emerald-400" />}
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteSavedAddress(addr.id, e)}
+                            className="ml-1 opacity-75 hover:opacity-100"
+                            aria-label="Remove saved address"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={handleStartNewAddress}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                          selectedAddressId === 'new'
+                            ? 'bg-[#00387F] text-white border-[#00387F]'
+                            : 'bg-white text-[#00589E] border-dashed border-[#00589E]'
+                        }`}
+                      >
+                        {t.order.newAddressBtn}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-[#00387F] mb-1">
+                    {t.order.addressLabelTitle}
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['Home', 'Shop', 'Office', 'Function Hall'].map((lbl) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => updateField('addressLabel', lbl)}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold border ${
+                          form.addressLabel === lbl
+                            ? 'bg-[#00589E] text-white border-[#00589E]'
+                            : 'bg-white text-[#526173] border-slate-200'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* One-Click Share Exact Delivery Location (GPS) */}
+                <div className="bg-white rounded-xl p-3 border border-[#66C2F2]/50 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={handleShareGpsLocation}
+                      disabled={gettingGps}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      {gettingGps ? t.order.sharingGps : t.order.shareGpsBtn}
+                    </button>
+
+                    {form.gpsLink && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-bold text-emerald-700">{t.order.gpsAttached}</span>
+                        <a
+                          href={form.gpsLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[#00589E] underline font-semibold"
+                        >
+                          Preview
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => updateField('gpsLink', '')}
+                          className="text-[#E90303] font-bold"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {gpsError && <p className="text-[11px] text-[#E90303]">{gpsError}</p>}
+                </div>
+
                 <div>
                   <label className="block text-sm font-bold text-[#00387F] mb-1.5">
                     {t.order.address} *
@@ -2081,39 +2322,135 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                   {errors.address && <p className="text-xs text-[#E90303] mt-1">{errors.address}</p>}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-bold text-[#00387F] mb-1.5">
-                      {t.order.locality} *
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Main Road, Gandhi Nagar"
-                      value={form.locality}
-                      onChange={(e) => updateField('locality', e.target.value)}
-                      className="w-full py-3 px-4 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1885C8]"
-                    />
-                    {errors.locality && (
-                      <p className="text-xs text-[#E90303] mt-1">{errors.locality}</p>
-                    )}
-                  </div>
+                <div>
+                  <label className="block text-sm font-bold text-[#00387F] mb-1.5">
+                    {t.order.locality} *
+                  </label>
+                  <input
+                    type="text"
+                    list="abhi-localities-list"
+                    placeholder="e.g. Main Road, Gandhi Nagar"
+                    value={form.locality}
+                    onChange={(e) => updateField('locality', e.target.value)}
+                    className="w-full py-3 px-4 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1885C8]"
+                  />
+                  {deliveryAreas.length > 0 && (
+                    <datalist id="abhi-localities-list">
+                      {deliveryAreas.map((a, i) => (
+                        <option key={i} value={a} />
+                      ))}
+                    </datalist>
+                  )}
+                  {errors.locality && (
+                    <p className="text-xs text-[#E90303] mt-1">{errors.locality}</p>
+                  )}
+                </div>
 
-                  <div>
-                    <label className="block text-sm font-bold text-[#00387F] mb-1.5">
-                      {t.order.preferredTime} *
+                {/* Quick-Tap Morning Delivery Slots (8:00 AM - 12:00 PM) + 8:00 AM Cutoff */}
+                <div className="space-y-2.5 pt-1">
+                  <label className="block text-sm font-bold text-[#00387F]">
+                    {t.order.deliverySlotLabel} *
+                  </label>
+
+                  {!form.isEmergencyOrBulk && (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          disabled={isAfter8AM}
+                          onClick={() =>
+                            updateField('preferredDeliveryTime', 'Today (8:00 AM - 12:00 PM)')
+                          }
+                          className={`py-3 px-3.5 rounded-xl text-left border-2 transition-all ${
+                            isAfter8AM
+                              ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                              : form.preferredDeliveryTime === 'Today (8:00 AM - 12:00 PM)'
+                              ? 'bg-[#00589E] text-white border-[#00589E]'
+                              : 'bg-white text-[#00387F] border-[#66C2F2]/50'
+                          }`}
+                        >
+                          <span className="font-bold text-xs sm:text-sm block">
+                            Today (8:00 AM – 12:00 PM)
+                          </span>
+                          <span className="text-[11px] opacity-85">
+                            {isAfter8AM ? 'Closed after 8:00 AM' : 'Order before 8:00 AM'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateField('preferredDeliveryTime', 'Tomorrow (8:00 AM - 12:00 PM)')
+                          }
+                          className={`py-3 px-3.5 rounded-xl text-left border-2 transition-all ${
+                            form.preferredDeliveryTime === 'Tomorrow (8:00 AM - 12:00 PM)'
+                              ? 'bg-[#00589E] text-white border-[#00589E]'
+                              : 'bg-white text-[#00387F] border-[#66C2F2]/50'
+                          }`}
+                        >
+                          <span className="font-bold text-xs sm:text-sm block">
+                            Tomorrow (8:00 AM – 12:00 PM)
+                          </span>
+                          <span className="text-[11px] opacity-85">Next morning delivery</span>
+                        </button>
+                      </div>
+
+                      {isAfter8AM && (
+                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                          {t.order.cutoffPassedNote}
+                        </p>
+                      )}
+                    </>
+                  )}
+
+                  {/* Emergency / Bulk / Function Anytime Toggle */}
+                  <div className="bg-white rounded-xl p-3 border border-[#66C2F2]/50 space-y-2.5">
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.isEmergencyOrBulk}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          updateField('isEmergencyOrBulk', checked);
+                          if (!checked) {
+                            updateField('preferredDeliveryTime', defaultMorningSlot);
+                          }
+                        }}
+                        className="mt-1 w-4 h-4 accent-[#E90303]"
+                      />
+                      <div>
+                        <span className="text-xs sm:text-sm font-extrabold text-[#00387F] flex items-center gap-1">
+                          <Zap className="w-3.5 h-3.5 text-[#E90303]" />
+                          {t.order.emergencyToggleLabel}
+                        </span>
+                        <span className="text-[11px] text-[#526173] block mt-0.5">
+                          {t.order.emergencyToggleHint}
+                        </span>
+                      </div>
                     </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Today 5:00 PM"
-                      value={form.preferredDeliveryTime}
-                      onChange={(e) => updateField('preferredDeliveryTime', e.target.value)}
-                      className="w-full py-3 px-4 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#1885C8]"
-                    />
-                    <p className="text-[11px] text-[#526173] mt-1">{t.order.preferredTimeHint}</p>
-                    {errors.preferredDeliveryTime && (
-                      <p className="text-xs text-[#E90303] mt-1">{errors.preferredDeliveryTime}</p>
+
+                    {form.isEmergencyOrBulk && (
+                      <div className="pt-1 space-y-2">
+                        <input
+                          type="text"
+                          placeholder="e.g. Emergency Today 3:00 PM or Function Tomorrow 10:00 AM"
+                          value={form.customDeliveryTime}
+                          onChange={(e) => updateField('customDeliveryTime', e.target.value)}
+                          className="w-full py-2.5 px-3.5 rounded-xl border border-slate-300 text-xs sm:text-sm"
+                        />
+                        <a
+                          href={`tel:${BUSINESS_INFO.phone}`}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E90303] hover:underline"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          Urgent Call: {BUSINESS_INFO.phone} ({BUSINESS_INFO.contactPerson})
+                        </a>
+                      </div>
                     )}
                   </div>
+                  {errors.preferredDeliveryTime && (
+                    <p className="text-xs text-[#E90303] mt-1">{errors.preferredDeliveryTime}</p>
+                  )}
                 </div>
               </div>
             )}
@@ -2167,7 +2504,9 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
               <div className="space-y-2.5 text-sm">
                 <div className="flex justify-between">
                   <span className="text-[#526173]">Product:</span>
-                  <span className="font-bold text-[#00387F]">20L {form.waterType}</span>
+                  <span className="font-bold text-[#00387F]">
+                    {pricing.canSize} {form.waterType}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#526173]">Service:</span>
@@ -2187,6 +2526,10 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                 </div>
               </div>
 
+              <div className="bg-white/85 rounded-xl p-2.5 text-[11px] font-semibold text-[#00387F] border border-[#66C2F2]/40">
+                {t.order.summaryDiscountHint}
+              </div>
+
               <button
                 type="submit"
                 className="w-full py-3.5 px-5 rounded-xl bg-[#00589E] hover:bg-[#00387F] text-white font-bold shadow-md transition-colors"
@@ -2194,15 +2537,9 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
                 {t.order.reviewBtn}
               </button>
 
-              <p className="text-xs text-[#526173] text-center">
-                {t.hero.emptyCanNote}
+              <p className="text-[11px] text-[#526173] text-center">
+                {t.order.englishNotice}
               </p>
-
-              {!appsScriptConnected && (
-                <p className="text-[11px] text-[#00589E] bg-white/80 rounded-lg p-2.5 text-center border border-[#66C2F2]/40">
-                  Preview Mode: Orders save locally &amp; appear instantly in the Admin tab. Connect Google Apps Script in Admin for live Sheets &amp; Gmail.
-                </p>
-              )}
             </div>
           </div>
         </form>
@@ -2212,7 +2549,7 @@ function OrderPage({ t, preset, onSubmitOrder, appsScriptConnected }) {
 }
 
 // ============================================================================
-// 9. DELIVERY AREAS PAGE (OWNER-MAINTAINED, ZERO INVENTED LOCALITIES)
+// 8. DELIVERY AREAS PAGE
 // ============================================================================
 
 function DeliveryAreasPage({ t, areas, navigate }) {
@@ -2263,7 +2600,7 @@ function DeliveryAreasPage({ t, areas, navigate }) {
 }
 
 // ============================================================================
-// 10. ABOUT US PAGE (STRICTLY FACTUAL — NO INVENTED CLAIMS)
+// 9. ABOUT US PAGE
 // ============================================================================
 
 function AboutPage({ t, navigate }) {
@@ -2288,7 +2625,8 @@ function AboutPage({ t, navigate }) {
           <div className="space-y-1 text-sm">
             <h2 className="font-extrabold text-[#00387F]">{t.about.contactCardTitle}</h2>
             <p className="text-[#526173]">
-              {t.about.contactPersonLabel}: <strong className="text-[#1F2937]">{BUSINESS_INFO.contactPerson}</strong>
+              {t.about.contactPersonLabel}:{' '}
+              <strong className="text-[#1F2937]">{BUSINESS_INFO.contactPerson}</strong>
             </p>
             <p className="text-[#526173]">
               Phone: <strong className="text-[#00589E]">{BUSINESS_INFO.phone}</strong>
@@ -2311,10 +2649,10 @@ function AboutPage({ t, navigate }) {
 }
 
 // ============================================================================
-// 11. CONTACT US PAGE
+// 10. CONTACT US PAGE
 // ============================================================================
 
-function ContactPage({ t, navigate }) {
+function ContactPage({ t, navigate, plantMapsUrl }) {
   return (
     <section className="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-6">
       <div className="text-center space-y-2">
@@ -2353,17 +2691,28 @@ function ContactPage({ t, navigate }) {
 
         <div className="bg-white rounded-2xl p-6 border border-[#66C2F2]/40 shadow-sm space-y-3">
           <div className="w-11 h-11 rounded-xl bg-[#EAF6FC] text-[#00589E] flex items-center justify-center">
-            <Droplets className="w-5 h-5" />
+            <MapPin className="w-5 h-5 text-[#E90303]" />
           </div>
           <h2 className="font-bold text-[#526173] text-xs uppercase">{t.contact.personLabel}</h2>
           <p className="text-xl font-extrabold text-[#00387F]">{BUSINESS_INFO.contactPerson}</p>
-          <button
-            type="button"
-            onClick={() => navigate('order')}
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-[#00589E] hover:underline"
-          >
-            {t.contact.orderCta} <ArrowRight className="w-4 h-4" />
-          </button>
+          {plantMapsUrl ? (
+            <a
+              href={plantMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#E90303] hover:underline"
+            >
+              {t.hero.plantLocationBtn} <ExternalLink className="w-4 h-4" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate('order')}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#00589E] hover:underline"
+            >
+              {t.contact.orderCta} <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </section>
@@ -2371,7 +2720,7 @@ function ContactPage({ t, navigate }) {
 }
 
 // ============================================================================
-// 12. OWNER ADMIN DASHBOARD (ORDERS, STATUSES, REPORTS, AREAS & CODE.GS SETUP)
+// 11. OWNER ADMIN DASHBOARD (PERSISTENT LOGIN, GPS LINKS, WHATSAPP, CSV FIX)
 // ============================================================================
 
 function AdminDashboard({
@@ -2379,15 +2728,30 @@ function AdminDashboard({
   setOrders,
   deliveryAreas,
   setDeliveryAreas,
+  plantMapsUrl,
+  setPlantMapsUrl,
   reportTimeIST,
   setReportTimeIST,
   appsScriptUrl,
   setAppsScriptUrl
 }) {
-  const [authenticated, setAuthenticated] = useState(false);
-  const [adminToken, setAdminToken] = useState('');
+  const [adminToken, setAdminToken] = useState(() => {
+    try {
+      return localStorage.getItem('abhi_admin_token_v3') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [authenticated, setAuthenticated] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem('abhi_admin_token_v3'));
+    } catch {
+      return false;
+    }
+  });
+
   const [loginError, setLoginError] = useState('');
-  const [tab, setTab] = useState('orders'); // 'orders' | 'reports' | 'areas' | 'backend'
+  const [tab, setTab] = useState('orders'); // 'orders' | 'reports' | 'settings'
 
   // Filters
   const [search, setSearch] = useState('');
@@ -2396,12 +2760,15 @@ function AdminDashboard({
   const [filterWater, setFilterWater] = useState('ALL');
   const [filterService, setFilterService] = useState('ALL');
 
-  // Delivery areas input
+  // Settings local inputs
   const [newArea, setNewArea] = useState('');
+  const [mapsInput, setMapsInput] = useState(plantMapsUrl);
 
-  // Feedback banner
+  useEffect(() => {
+    setMapsInput(plantMapsUrl);
+  }, [plantMapsUrl]);
+
   const [toast, setToast] = useState('');
-  const [copiedCode, setCopiedCode] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
   const showToast = (msg) => {
@@ -2409,7 +2776,37 @@ function AdminDashboard({
     setTimeout(() => setToast(''), 3500);
   };
 
-  // Sign in (if live Apps Script is connected, verifies token on backend; else uses preview PIN)
+  useEffect(() => {
+    if (!authenticated || !adminToken || !appsScriptUrl.trim()) return;
+    let cancelled = false;
+    setSyncing(true);
+    fetch(appsScriptUrl.trim(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'adminListOrders', adminToken })
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (!data.ok) {
+          setAuthenticated(false);
+          setAdminToken('');
+          try {
+            localStorage.removeItem('abhi_admin_token_v3');
+          } catch {}
+        } else {
+          setOrders(data.orders || []);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSyncing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, adminToken, appsScriptUrl, setOrders]);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -2423,10 +2820,13 @@ function AdminDashboard({
         });
         const data = await res.json();
         if (!data.ok) {
-          setLoginError(data.error || 'Invalid Admin Token');
+          setLoginError(data.error || 'Invalid Admin Password / Token');
         } else {
           setOrders(data.orders || []);
           setAuthenticated(true);
+          try {
+            localStorage.setItem('abhi_admin_token_v3', adminToken);
+          } catch {}
         }
       } catch {
         setLoginError('Could not reach Apps Script backend. Check URL.');
@@ -2436,12 +2836,22 @@ function AdminDashboard({
       return;
     }
 
-    // Preview mode login (no secret hardcoded for production)
     if (adminToken.trim() === '1234') {
       setAuthenticated(true);
+      try {
+        localStorage.setItem('abhi_admin_token_v3', '1234');
+      } catch {}
     } else {
       setLoginError('In Preview Mode, enter 1234 to open the Owner Dashboard.');
     }
+  };
+
+  const handleSignOut = () => {
+    setAuthenticated(false);
+    setAdminToken('');
+    try {
+      localStorage.removeItem('abhi_admin_token_v3');
+    } catch {}
   };
 
   const handleUpdateOrder = async (orderId, newStatus, confirmedDeliveryTime) => {
@@ -2527,8 +2937,52 @@ function AdminDashboard({
     showToast(`Daily IST report time saved: ${reportTimeIST} (Asia/Kolkata).`);
   };
 
+  const handleSaveCloudSettings = async (nextAreas, nextMaps) => {
+    setDeliveryAreas(nextAreas);
+    setPlantMapsUrl(nextMaps);
+
+    if (appsScriptUrl.trim()) {
+      try {
+        const res = await fetch(appsScriptUrl.trim(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'adminSavePublicConfig',
+            adminToken,
+            payload: {
+              deliveryAreas: nextAreas,
+              plantMapsUrl: nextMaps
+            }
+          })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          showToast('Saved & synced to all customer devices!');
+          return;
+        }
+      } catch {
+        showToast('Saved locally (could not reach Google Sheets).');
+        return;
+      }
+    }
+    showToast('Settings saved.');
+  };
+
+  const normalizedOrders = useMemo(() => {
+    return orders.map((o) => {
+      const displayCreatedAt = normalizeDisplayDateTime(o.createdAt);
+      const displayCreatedDate = normalizeDisplayDateOnly(o.createdDate, o.createdAt);
+      return {
+        ...o,
+        createdAt: displayCreatedAt,
+        createdDate: displayCreatedDate,
+        canSize: o.canSize || CAN_SIZES[o.waterType] || '20L'
+      };
+    });
+  }, [orders]);
+
   const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
+    return normalizedOrders.filter((o) => {
       if (filterDate && o.createdDate !== filterDate) return false;
       if (filterStatus !== 'ALL' && o.status !== filterStatus) return false;
       if (filterWater !== 'ALL' && o.waterType !== filterWater) return false;
@@ -2540,71 +2994,81 @@ function AdminDashboard({
       }
       return true;
     });
-  }, [orders, filterDate, filterStatus, filterWater, filterService, search]);
+  }, [normalizedOrders, filterDate, filterStatus, filterWater, filterService, search]);
 
-  // Calendar-day IST report calculations
   const reportDate = filterDate || getTodayDateIST();
   const reportOrders = useMemo(
-    () => orders.filter((o) => o.createdDate === reportDate),
-    [orders, reportDate]
+    () => normalizedOrders.filter((o) => o.createdDate === reportDate),
+    [normalizedOrders, reportDate]
   );
 
   const reportStats = useMemo(() => {
     let cans = 0;
     let total = 0;
+    let cashTotal = 0;
+    let upiTotal = 0;
+    let deliveredTotal = 0;
     const byCombo = {};
     reportOrders.forEach((o) => {
-      cans += Number(o.quantity) || 0;
-      total += Number(o.total) || 0;
-      const key = `${o.waterType} - ${o.serviceType}`;
+      const val = Number(o.total) || 0;
+      const qty = Number(o.quantity) || 0;
+      cans += qty;
+      total += val;
+      if (o.paymentMethod === 'UPI') upiTotal += val;
+      else cashTotal += val;
+      if (o.status === 'Delivered / Completed') deliveredTotal += val;
+
+      const key = `${o.canSize} ${o.waterType} - ${o.serviceType}`;
       if (!byCombo[key]) byCombo[key] = { orders: 0, cans: 0, total: 0 };
       byCombo[key].orders += 1;
-      byCombo[key].cans += Number(o.quantity) || 0;
-      byCombo[key].total += Number(o.total) || 0;
+      byCombo[key].cans += qty;
+      byCombo[key].total += val;
     });
-    return { count: reportOrders.length, cans, total, byCombo };
+    return { count: reportOrders.length, cans, total, cashTotal, upiTotal, deliveredTotal, byCombo };
   }, [reportOrders]);
 
   const exportCSV = (list, filename) => {
+    if (!list || list.length === 0) {
+      showToast('No orders to download for this selection.');
+      return;
+    }
     const headers = [
-      'Order ID', 'Created At (IST)', 'Customer Name', 'Phone', 'Customer Type',
-      'Business Name', 'Can Size', 'Water Type', 'Service Type', 'Quantity',
-      'Unit Price', 'Total', 'Address', 'Locality', 'Preferred Delivery Time',
-      'Confirmed Delivery Time', 'Payment Method', 'Additional Instructions',
-      'Status', 'Last Updated At'
+      'Order ID', 'Created Date (IST)', 'Created Time (IST)', 'Customer Name', 'Phone',
+      'Customer Type', 'Business / Event Name', 'Can Size', 'Water Type', 'Service Type',
+      'Quantity', 'Unit Price', 'Total', 'Address', 'Locality', 'GPS Location',
+      'Order Mode', 'Delivery Slot / Time', 'Confirmed Delivery Time',
+      'Payment Method', 'Additional Instructions', 'Status', 'Last Updated At'
     ];
     const escapeCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [
       headers.join(','),
       ...list.map((o) =>
         [
-          o.orderId, o.createdAt, o.customerName, o.phone, o.customerType,
-          o.businessName, o.canSize, o.waterType, o.serviceType, o.quantity,
-          o.unitPrice, o.total, o.address, o.locality, o.preferredDeliveryTime,
-          o.confirmedDeliveryTime, o.paymentMethod, o.additionalInstructions,
-          o.status, o.lastUpdatedAt
+          o.orderId, o.createdDate, o.createdAt, o.customerName, o.phone,
+          o.customerType, o.businessName, o.canSize, o.waterType, o.serviceType,
+          o.quantity, o.unitPrice, o.total, o.address, o.locality, o.gpsLink || '',
+          o.orderMode || 'Regular', o.preferredDeliveryTime, o.confirmedDeliveryTime,
+          o.paymentMethod, o.additionalInstructions, o.status, o.lastUpdatedAt
         ]
           .map(escapeCell)
           .join(',')
       )
     ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+      type: 'text/csv;charset=utf-8;'
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
+    a.style.display = 'none';
     a.href = url;
-    a.download = filename;
+    a.setAttribute('download', filename);
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleCopyScript = async () => {
-    try {
-      await navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2500);
-    } catch {
-      showToast('Copy failed — please select the code manually.');
-    }
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 1500);
+    showToast(`Downloaded ${filename} (${list.length} orders)`);
   };
 
   if (!authenticated) {
@@ -2617,20 +3081,20 @@ function AdminDashboard({
           <div className="text-center space-y-1">
             <h1 className="text-xl font-extrabold text-[#00387F]">Owner Admin Dashboard</h1>
             <p className="text-xs text-[#526173]">
-              Private owner-only access for Abhi Mineral Water Plant.
+              Sign in once on this device — you will stay logged in automatically.
             </p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-[#00387F] mb-1.5">
-                {appsScriptUrl.trim() ? 'Apps Script Admin Token' : 'Preview Mode PIN (Enter 1234)'}
+                {appsScriptUrl.trim() ? 'Admin Password (ADMIN_TOKEN)' : 'Preview Mode PIN (Enter 1234)'}
               </label>
               <input
                 type="password"
                 value={adminToken}
                 onChange={(e) => setAdminToken(e.target.value)}
-                placeholder={appsScriptUrl.trim() ? 'Enter server ADMIN_TOKEN' : '1234'}
+                placeholder={appsScriptUrl.trim() ? 'Enter your admin password' : '1234'}
                 className="w-full py-3 px-4 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#1885C8]"
               />
             </div>
@@ -2659,9 +3123,7 @@ function AdminDashboard({
         <div>
           <h1 className="text-2xl font-extrabold text-[#00387F]">Owner Admin Dashboard</h1>
           <p className="text-xs text-[#526173]">
-            {appsScriptUrl.trim()
-              ? 'Connected to live Google Apps Script backend'
-              : 'Preview Mode (local browser storage) — open Backend & Deploy tab to connect Google Sheets'}
+            Connected to Google Sheets &amp; Gmail · Session remembered on this device
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -2675,10 +3137,7 @@ function AdminDashboard({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setAuthenticated(false);
-              setAdminToken('');
-            }}
+            onClick={handleSignOut}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-[#526173] text-xs font-bold hover:bg-slate-50"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -2696,10 +3155,9 @@ function AdminDashboard({
       {/* Admin Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-[#EAF6FC] pb-3 no-print">
         {[
-          { id: 'orders', label: `Orders (${orders.length})`, icon: FileSpreadsheet },
+          { id: 'orders', label: `Orders (${normalizedOrders.length})`, icon: FileSpreadsheet },
           { id: 'reports', label: 'Daily Report & Export', icon: Calendar },
-          { id: 'areas', label: 'Delivery Areas', icon: MapPin },
-          { id: 'backend', label: 'Backend (Code.gs) & Deploy', icon: Code2 }
+          { id: 'settings', label: 'Settings & Areas', icon: Settings }
         ].map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -2720,59 +3178,90 @@ function AdminDashboard({
       {/* TAB 1: ORDERS */}
       {tab === 'orders' && (
         <div className="space-y-4">
-          {/* Search & Filters */}
-          <div className="bg-[#EAF6FC]/60 p-4 rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-[#526173] absolute left-3 top-3" />
+          <div className="bg-[#EAF6FC]/60 p-4 rounded-2xl space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#526173] absolute left-3 top-3" />
+                <input
+                  type="text"
+                  placeholder="Name, phone, locality..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                />
+              </div>
               <input
-                type="text"
-                placeholder="Name, phone, locality..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                type="date"
+                value={filterDate}
+                onChange={(e) => setFilterDate(e.target.value)}
+                className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
               />
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
+              >
+                <option value="ALL">All Statuses</option>
+                {ORDER_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={filterWater}
+                onChange={(e) => setFilterWater(e.target.value)}
+                className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
+              >
+                <option value="ALL">All Water Types</option>
+                <option value="Normal Water">Normal Water (20L)</option>
+                <option value="Cool Water">Cool Water (15L)</option>
+              </select>
+              <select
+                value={filterService}
+                onChange={(e) => setFilterService(e.target.value)}
+                className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
+              >
+                <option value="ALL">All Services</option>
+                <option value="Home Delivery">Home Delivery</option>
+                <option value="Self-service">Self-service</option>
+              </select>
             </div>
-            <input
-              type="date"
-              value={filterDate}
-              onChange={(e) => setFilterDate(e.target.value)}
-              className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
-            />
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
-            >
-              <option value="ALL">All Statuses</option>
-              {ORDER_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <select
-              value={filterWater}
-              onChange={(e) => setFilterWater(e.target.value)}
-              className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
-            >
-              <option value="ALL">All Water Types</option>
-              <option value="Normal Water">Normal Water</option>
-              <option value="Cool Water">Cool Water</option>
-            </select>
-            <select
-              value={filterService}
-              onChange={(e) => setFilterService(e.target.value)}
-              className="py-2 px-3 rounded-xl border border-slate-300 bg-white text-sm"
-            >
-              <option value="ALL">All Services</option>
-              <option value="Home Delivery">Home Delivery</option>
-              <option value="Self-service">Self-service</option>
-            </select>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-xs font-semibold text-[#526173]">
+                Showing {filteredOrders.length} of {normalizedOrders.length} orders
+              </span>
+              <div className="flex items-center gap-2">
+                {filterDate && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterDate('')}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-[#526173]"
+                  >
+                    Clear Date Filter
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportCSV(
+                      filteredOrders,
+                      `abhi-orders-${filterDate || getTodayDateIST()}.csv`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#00387F] text-white text-xs font-bold hover:bg-[#00589E]"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download Orders List (CSV)
+                </button>
+              </div>
+            </div>
           </div>
 
           {filteredOrders.length === 0 ? (
             <div className="bg-white rounded-2xl p-10 border border-[#EAF6FC] text-center text-sm text-[#526173]">
-              No orders found. Place a test order on the <strong>Order Water</strong> page to see it here immediately.
+              No matching orders found.
             </div>
           ) : (
             <div className="space-y-3">
@@ -2830,11 +3319,11 @@ function AdminDashboard({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => exportCSV(reportOrders, `abhi-orders-${reportDate}.csv`)}
+                onClick={() => exportCSV(reportOrders, `abhi-daily-report-${reportDate}.csv`)}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#EAF6FC] text-[#00387F] text-xs font-bold hover:bg-[#66C2F2]/30"
               >
                 <Download className="w-4 h-4" />
-                Export Excel / CSV
+                Download Excel / CSV
               </button>
               <button
                 type="button"
@@ -2847,29 +3336,43 @@ function AdminDashboard({
             </div>
           </div>
 
-          {/* Printable Daily Summary */}
           <div className="bg-white rounded-2xl p-6 border border-[#66C2F2]/40 space-y-5">
             <div className="border-b border-[#EAF6FC] pb-3">
               <h2 className="text-lg font-extrabold text-[#00387F]">
-                Abhi Mineral Water Plant — Calendar-Day Report ({reportDate}, IST)
+                Abhi Mineral Water Plant — Daily Report ({reportDate}, IST)
               </h2>
               <p className="text-xs text-[#526173]">
-                Includes all statuses (Pending, Confirmed, Out for delivery, Delivered, Cancelled) for {reportDate} only.
+                Includes all orders created on {reportDate} (IST) across all statuses.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="bg-[#EAF6FC] rounded-xl p-4">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="bg-[#EAF6FC] rounded-xl p-3.5">
                 <span className="text-xs text-[#526173]">Total Orders</span>
                 <p className="text-2xl font-extrabold text-[#00387F]">{reportStats.count}</p>
               </div>
-              <div className="bg-[#EAF6FC] rounded-xl p-4">
-                <span className="text-xs text-[#526173]">Total 20L Cans</span>
+              <div className="bg-[#EAF6FC] rounded-xl p-3.5">
+                <span className="text-xs text-[#526173]">Total Cans</span>
                 <p className="text-2xl font-extrabold text-[#00387F]">{reportStats.cans}</p>
               </div>
-              <div className="bg-[#EAF6FC] rounded-xl p-4">
+              <div className="bg-[#EAF6FC] rounded-xl p-3.5">
                 <span className="text-xs text-[#526173]">Total Value</span>
                 <p className="text-2xl font-extrabold text-[#00589E]">₹{reportStats.total}</p>
+              </div>
+              <div className="bg-emerald-50 rounded-xl p-3.5">
+                <span className="text-xs text-emerald-700">Cash / UPI</span>
+                <p className="text-sm font-extrabold text-emerald-900 mt-1">
+                  Cash: ₹{reportStats.cashTotal}
+                </p>
+                <p className="text-sm font-extrabold text-emerald-900">
+                  UPI: ₹{reportStats.upiTotal}
+                </p>
+              </div>
+              <div className="bg-amber-50 rounded-xl p-3.5">
+                <span className="text-xs text-amber-800">Delivered Value</span>
+                <p className="text-2xl font-extrabold text-amber-900">
+                  ₹{reportStats.deliveredTotal}
+                </p>
               </div>
             </div>
 
@@ -2891,6 +3394,7 @@ function AdminDashboard({
                 <thead>
                   <tr className="bg-[#EAF6FC] text-[#00387F]">
                     <th className="p-2.5">Order ID</th>
+                    <th className="p-2.5">Time (IST)</th>
                     <th className="p-2.5">Customer</th>
                     <th className="p-2.5">Phone</th>
                     <th className="p-2.5">Locality</th>
@@ -2904,7 +3408,7 @@ function AdminDashboard({
                 <tbody className="divide-y divide-[#EAF6FC]">
                   {reportOrders.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="p-6 text-center text-[#526173]">
+                      <td colSpan={10} className="p-6 text-center text-[#526173]">
                         No orders recorded for {reportDate}.
                       </td>
                     </tr>
@@ -2912,6 +3416,7 @@ function AdminDashboard({
                     reportOrders.map((o) => (
                       <tr key={o.orderId}>
                         <td className="p-2.5 font-semibold">{o.orderId}</td>
+                        <td className="p-2.5">{o.createdAt}</td>
                         <td className="p-2.5">
                           {o.customerName}
                           {o.businessName ? ` (${o.businessName})` : ''}
@@ -2919,7 +3424,7 @@ function AdminDashboard({
                         <td className="p-2.5">{o.phone}</td>
                         <td className="p-2.5">{o.locality || '-'}</td>
                         <td className="p-2.5">
-                          {o.waterType} / {o.serviceType}
+                          {o.canSize} {o.waterType} / {o.serviceType}
                         </td>
                         <td className="p-2.5">{o.quantity}</td>
                         <td className="p-2.5 font-bold">₹{o.total}</td>
@@ -2935,121 +3440,113 @@ function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 3: OWNER-MAINTAINABLE DELIVERY AREAS */}
-      {tab === 'areas' && (
-        <div className="bg-white rounded-2xl p-6 border border-[#66C2F2]/40 space-y-5 max-w-2xl">
-          <div>
-            <h2 className="text-lg font-extrabold text-[#00387F]">Manage Delivery Areas</h2>
-            <p className="text-xs text-[#526173]">
-              Add your real service localities below. They will immediately appear on the public Delivery Areas page.
-            </p>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const trimmed = newArea.trim();
-              if (!trimmed) return;
-              if (!deliveryAreas.includes(trimmed)) {
-                setDeliveryAreas((prev) => [...prev, trimmed]);
-              }
-              setNewArea('');
-            }}
-            className="flex gap-2"
-          >
-            <input
-              type="text"
-              placeholder="Enter locality name (English)"
-              value={newArea}
-              onChange={(e) => setNewArea(e.target.value)}
-              className="flex-1 py-2.5 px-4 rounded-xl border border-slate-300 text-sm"
-            />
-            <button
-              type="submit"
-              className="px-5 py-2.5 rounded-xl bg-[#00589E] text-white font-bold text-sm"
-            >
-              Add Area
-            </button>
-          </form>
-
-          {deliveryAreas.length === 0 ? (
-            <p className="text-sm text-[#526173]">No areas added yet.</p>
-          ) : (
-            <ul className="space-y-2">
-              {deliveryAreas.map((area, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#EAF6FC]/70 text-sm font-semibold text-[#00387F]"
-                >
-                  <span>{area}</span>
-                  <button
-                    type="button"
-                    onClick={() => setDeliveryAreas((prev) => prev.filter((_, i) => i !== idx))}
-                    className="text-[#E90303] hover:bg-red-50 p-1.5 rounded-lg"
-                    aria-label="Remove area"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {/* TAB 4: GOOGLE APPS SCRIPT BACKEND & VERCEL DEPLOYMENT */}
-      {tab === 'backend' && (
-        <div className="space-y-6">
-          {/* Connect Live Apps Script URL */}
+      {/* TAB 3: PLANT LOCATION & DELIVERY AREAS */}
+      {tab === 'settings' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Plant Location Link */}
           <div className="bg-white rounded-2xl p-6 border border-[#66C2F2]/40 space-y-4">
-            <h2 className="text-lg font-extrabold text-[#00387F]">
-              1. Connect Live Google Apps Script Web App
-            </h2>
-            <p className="text-xs sm:text-sm text-[#526173]">
-              Paste your deployed Google Apps Script Web App URL here to send real orders to your private Google Sheet and trigger instant Gmail alerts to <strong>{BUSINESS_INFO.email}</strong>. Leave empty to stay in local preview mode.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="space-y-1">
+              <h2 className="text-lg font-extrabold text-[#00387F]">
+                1. Plant Location Link (Google Maps URL)
+              </h2>
+              <p className="text-xs text-[#526173]">
+                Paste your Google Maps pin link here — adds a "Plant Location" button on Home, Contact, Footer &amp; Self-service orders.
+              </p>
+            </div>
+
+            <input
+              type="url"
+              placeholder="https://maps.app.goo.gl/..."
+              value={mapsInput}
+              onChange={(e) => setMapsInput(e.target.value)}
+              className="w-full py-2.5 px-3.5 rounded-xl border border-slate-300 text-xs"
+            />
+
+            <button
+              type="button"
+              onClick={() => handleSaveCloudSettings(deliveryAreas, mapsInput.trim())}
+              className="w-full py-3 rounded-xl bg-[#00589E] hover:bg-[#00387F] text-white font-bold text-sm"
+            >
+              Save Plant Location
+            </button>
+
+            <div className="pt-3 border-t border-[#EAF6FC]">
+              <label className="block text-[11px] font-bold text-[#526173] mb-1">
+                Apps Script Web App URL
+              </label>
               <input
                 type="url"
-                placeholder="https://script.google.com/macros/s/.../exec"
                 value={appsScriptUrl}
                 onChange={(e) => setAppsScriptUrl(e.target.value)}
+                className="w-full py-2 px-3 rounded-xl border border-slate-200 text-xs text-[#526173]"
+              />
+            </div>
+          </div>
+
+          {/* Delivery Areas Manager (Synced to Google Sheets) */}
+          <div className="bg-white rounded-2xl p-6 border border-[#66C2F2]/40 space-y-4">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#00387F]">
+                2. Delivery Areas (Synced to All Phones)
+              </h2>
+              <p className="text-xs text-[#526173]">
+                Areas added here automatically sync to your Google Sheet so all customers see them.
+              </p>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = newArea.trim();
+                if (!trimmed) return;
+                const next = deliveryAreas.includes(trimmed)
+                  ? deliveryAreas
+                  : [...deliveryAreas, trimmed];
+                setNewArea('');
+                handleSaveCloudSettings(next, mapsInput.trim());
+              }}
+              className="flex gap-2"
+            >
+              <input
+                type="text"
+                placeholder="Enter locality name (English)"
+                value={newArea}
+                onChange={(e) => setNewArea(e.target.value)}
                 className="flex-1 py-2.5 px-4 rounded-xl border border-slate-300 text-sm"
               />
               <button
-                type="button"
-                onClick={() => showToast('Apps Script URL saved.')}
+                type="submit"
                 className="px-5 py-2.5 rounded-xl bg-[#00589E] text-white font-bold text-sm"
               >
-                Save URL
+                Add Area
               </button>
-            </div>
-          </div>
+            </form>
 
-          {/* Complete Copy-Ready Code.gs */}
-          <div className="bg-white rounded-2xl p-6 border border-[#66C2F2]/40 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-extrabold text-[#00387F]">
-                  2. Complete Google Apps Script Backend (Code.gs)
-                </h2>
-                <p className="text-xs text-[#526173]">
-                  Includes server-side price recalculation, validation, Google Sheets storage, instant Gmail notification, and IST calendar-day daily report scheduler.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyScript}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00589E] text-white text-xs font-bold"
-              >
-                {copiedCode ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                {copiedCode ? 'Copied Code.gs!' : 'Copy Code.gs'}
-              </button>
-            </div>
-
-            <pre className="bg-slate-900 text-slate-100 p-4 rounded-xl text-xs overflow-x-auto max-h-96 leading-relaxed">
-              <code>{GOOGLE_APPS_SCRIPT_CODE}</code>
-            </pre>
+            {deliveryAreas.length === 0 ? (
+              <p className="text-sm text-[#526173]">No areas added yet.</p>
+            ) : (
+              <ul className="space-y-2 max-h-64 overflow-y-auto">
+                {deliveryAreas.map((area, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#EAF6FC]/70 text-sm font-semibold text-[#00387F]"
+                  >
+                    <span>{area}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = deliveryAreas.filter((_, i) => i !== idx);
+                        handleSaveCloudSettings(next, mapsInput.trim());
+                      }}
+                      className="text-[#E90303] hover:bg-red-50 p-1.5 rounded-lg"
+                      aria-label="Remove area"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       )}
@@ -3057,7 +3554,7 @@ function AdminDashboard({
   );
 }
 
-// Individual Order Card inside Admin Dashboard
+// Individual Order Card inside Admin Dashboard (with 1-Click GPS Map & WhatsApp Confirmation)
 function AdminOrderCard({ order, onUpdate }) {
   const [status, setStatus] = useState(order.status);
   const [confirmedTime, setConfirmedTime] = useState(order.confirmedDeliveryTime || '');
@@ -3066,6 +3563,19 @@ function AdminOrderCard({ order, onUpdate }) {
     setStatus(order.status);
     setConfirmedTime(order.confirmedDeliveryTime || '');
   }, [order.status, order.confirmedDeliveryTime]);
+
+  const buildWhatsAppUrl = () => {
+    const cleanPhone = String(order.phone || '').replace(/\D/g, '');
+    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const msg = [
+      `Namaste ${order.customerName}! 🙏`,
+      `Your order with *Abhi Mineral Water Plant* (${order.orderId}) is *${status}*.`,
+      `• Item: ${order.quantity} × ${order.canSize || CAN_SIZES[order.waterType]} ${order.waterType} (${order.serviceType})`,
+      `• Total: ₹${order.total} (${order.paymentMethod})`,
+      confirmedTime ? `• Confirmed Time: ${confirmedTime}` : `• Delivery Slot: ${order.preferredDeliveryTime || 'Self-service'}`
+    ].join('\n');
+    return `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
+  };
 
   return (
     <div className="bg-white rounded-2xl p-5 border border-[#66C2F2]/40 shadow-sm space-y-4">
@@ -3080,8 +3590,16 @@ function AdminOrderCard({ order, onUpdate }) {
             >
               {order.status}
             </span>
+            {order.orderMode === 'Emergency / Bulk' && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-[#E90303]">
+                🚨 Emergency / Bulk
+              </span>
+            )}
           </div>
-          <p className="text-xs text-[#526173] mt-0.5">Created (IST): {order.createdAt}</p>
+          <p className="text-xs font-semibold text-[#526173] mt-1">
+            Date: <strong className="text-[#1F2937]">{order.createdDate}</strong> · Time (IST):{' '}
+            <strong className="text-[#1F2937]">{order.createdAt}</strong>
+          </p>
         </div>
 
         <div className="text-right">
@@ -3098,15 +3616,34 @@ function AdminOrderCard({ order, onUpdate }) {
           <strong className="text-[#1F2937]">
             {order.customerName} ({order.customerType})
           </strong>
-          {order.businessName && <div className="text-[#00589E] font-semibold">{order.businessName}</div>}
-          <a href={`tel:${order.phone}`} className="text-[#00589E] font-bold block mt-0.5">
-            {order.phone}
-          </a>
+          {order.businessName && (
+            <div className="text-[#00589E] font-semibold">{order.businessName}</div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+            <a
+              href={`tel:${order.phone}`}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#66C2F2]/60 text-[#00589E] font-bold"
+            >
+              <Phone className="w-3 h-3" />
+              {order.phone}
+            </a>
+            <a
+              href={buildWhatsAppUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold"
+            >
+              <MessageCircle className="w-3 h-3" />
+              WhatsApp
+            </a>
+          </div>
         </div>
 
         <div>
           <span className="text-[#526173] block">Order Details</span>
-          <strong className="text-[#00387F]">20L {order.waterType}</strong>
+          <strong className="text-[#00387F]">
+            {order.canSize || CAN_SIZES[order.waterType]} {order.waterType}
+          </strong>
           <div className="text-[#1F2937]">{order.serviceType}</div>
         </div>
 
@@ -3116,7 +3653,20 @@ function AdminOrderCard({ order, onUpdate }) {
             <>
               <div className="font-semibold text-[#1F2937]">{order.locality}</div>
               <div className="text-[#526173]">{order.address}</div>
-              <div className="text-[#00589E] mt-0.5">Pref: {order.preferredDeliveryTime}</div>
+              <div className="text-[#00589E] font-semibold mt-0.5">
+                Slot: {order.preferredDeliveryTime}
+              </div>
+              {order.gpsLink && (
+                <a
+                  href={order.gpsLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 mt-1.5 px-2.5 py-1 rounded-lg bg-[#00589E] text-white font-bold"
+                >
+                  <MapPin className="w-3 h-3 text-[#FDF091]" />
+                  Open Delivery GPS Pin
+                </a>
+              )}
             </>
           ) : (
             <span className="text-[#526173]">Self-service pickup</span>
@@ -3145,7 +3695,7 @@ function AdminOrderCard({ order, onUpdate }) {
 
         <input
           type="text"
-          placeholder="Confirmed / Actual delivery time (e.g. 5:30 PM)"
+          placeholder="Confirmed / Actual delivery time (e.g. 9:30 AM)"
           value={confirmedTime}
           onChange={(e) => setConfirmedTime(e.target.value)}
           className="flex-1 py-2 px-3 rounded-xl border border-slate-300 text-xs"
